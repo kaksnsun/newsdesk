@@ -30,9 +30,46 @@ The source build has been tested on **Apple Silicon** with Node.js 24.21.0. Inte
 
 4. Open [Newsdesk on this Mac](http://127.0.0.1:43219/) in your browser. Keep Terminal open while you work.
 
-### Open it again
+### Reopen Newsdesk on your Mac
 
-In the same project folder, run `npm start` and open the local address above. To stop the app and its search service, press **Control-C** in Terminal. Closing the browser tab leaves the service running.
+If you only closed the browser tab and Newsdesk is still running in Terminal, reopen [Newsdesk on this Mac](http://127.0.0.1:43219/). After restarting your Mac or stopping the service, follow these steps.
+
+1. **Open Terminal.** Press **Command + Space**, search for **Terminal**, and open it.
+
+2. **Go to your Newsdesk folder.** If the folder is on your Desktop and is named `newsdesk`, paste the following command into Terminal and press **Return**.
+
+   ```sh
+   cd ~/Desktop/newsdesk
+   ```
+
+   If you saved it elsewhere, use Finder to locate the folder containing `package.json` and `server.mjs`. In Terminal, type `cd` followed by a space, drag that folder into the window, and press **Return**.
+
+3. **Start Newsdesk.** Run this command in the same Terminal window.
+
+   ```sh
+   npm start
+   ```
+
+   When Terminal displays the local address, open it in your browser. The default is [http://127.0.0.1:43219/](http://127.0.0.1:43219/). You can minimize Terminal while you work.
+
+4. **Stop the service.** Return to the Terminal window running Newsdesk and press **Control + C** to stop the app and its search service.
+
+**If Terminal shows `zsh: command not found: npm`**
+
+If you used the macOS installer from the Node.js website, check its default npm location:
+
+```sh
+/usr/local/bin/npm -v
+```
+
+If you see a version number, run these commands in the same window:
+
+```sh
+export PATH="/usr/local/bin:$PATH"
+npm start
+```
+
+If the file cannot be found, revisit the installation steps above to check that Node.js and npm are installed.
 
 ## Run on Windows with PowerShell
 
