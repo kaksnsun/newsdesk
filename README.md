@@ -133,7 +133,7 @@ For the Peru–Indonesia comparison, the author separately added two historical 
 
 ### 3. Draft an explainer
 
-Open **Write**, select both sources, choose **Explainer** as the style and **English** as the output language. Give the model a reader, a reporting angle and an evidence requirement, then select **Run**.
+Open **Write**, select both sources and choose **Explainer** as the style. Newsdesk writes and revises in English. Give the model a reader, a reporting angle and an evidence requirement, then select **Run**.
 
 > If El Niño develops in 2027, what could it mean for Pacific Rim economies? Write a short explainer for business readers. Compare fisheries in Peru with agriculture in Indonesia. Attribute the historical evidence and flag what remains unknown.
 
@@ -153,7 +153,7 @@ Under **Suggested edits**, switch between **Before edit** and **After edit**. Th
 
 ![Suggested edits showing the revised lead alongside the draft and the controls to accept or reject it](docs/images/first-story/04-review.png)
 
-The interface supports English, Spanish, French, Simplified Chinese, Japanese and Korean.
+The interface and writing tools use English. Earlier screenshots may show a language selector.
 
 ## Storage, backups and privacy
 

@@ -80,10 +80,33 @@
 :root #editorTaskError{margin-top:12px;overflow-wrap:anywhere}
 :root #editorTaskErrorCode{display:inline-block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(--editor-task-color) 12%,transparent);color:var(--editor-task-color);font-family:inherit;font-size:12px;line-height:16px;font-weight:600}
 :root #editorTaskErrorMessage{margin:8px 0 0;font-size:14px;line-height:20px;font-weight:400;white-space:pre-wrap}
-:root .composer-actions #cancelGeneration{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:64px;height:38px;padding:0 8px;font-size:12px;line-height:16px}
+:root .composer-actions #cancelGeneration{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:64px;white-space:nowrap;height:38px;padding:0 8px;font-size:12px;line-height:16px}
 :root #cancelGeneration[hidden]{display:none}
 :root #cancelGeneration .stop-symbol{width:10px;height:10px;background:currentColor;border-radius:2px}
 :root .editor-task-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
 :root #editorTaskDetails{margin-top:12px}
 :root #editorTaskDetails>summary{cursor:pointer;font-size:12px;line-height:16px;color:var(--muted)}
 :root #editorTaskErrorDetail{margin:8px 0 0;white-space:pre-wrap;font-size:12px;line-height:16px;color:var(--muted);overflow-wrap:anywhere}
+
+:root #editorBriefReview{margin-top:10px;border:1px solid var(--glass-edge);border-radius:12px;background:rgb(var(--glass-rgb) / var(--glass-panel-alpha));font-size:13px;line-height:1.5;overflow-wrap:anywhere;color:var(--ink)}
+:root #editorBriefReview summary{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;cursor:pointer;padding:10px 14px;list-style:none;border-radius:inherit}
+:root #editorBriefReview summary::-webkit-details-marker{display:none}
+:root #editorBriefReview summary::before{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none}
+:root #editorBriefReview[open] summary::before{transform:translateY(-2px) rotate(45deg)}
+:root #editorBriefReview summary:hover{background:rgb(var(--glass-rgb) / .18)}
+:root #editorBriefReview summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:root #editorBriefCount{font-size:12px;color:var(--muted);margin-left:auto}
+:root #editorBriefCount[data-attention=true]{color:var(--accent);font-weight:600}
+:root #editorBriefSummary,:root #editorBriefScope{margin:0 16px 8px}
+:root #editorBriefScope{color:var(--muted);font-size:12px}
+:root #editorBriefList{margin:0;padding:0 16px;list-style:none}
+:root #editorBriefList li{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;padding:12px 0;border-top:1px solid var(--line)}
+:root #editorBriefList li>div{flex:1 1 220px;min-width:0}
+:root #editorBriefList p{margin:4px 0 0}
+:root #editorBriefList blockquote{margin:6px 0 0;border-left:2px solid var(--accent);padding-left:10px;color:var(--muted);white-space:pre-wrap}
+:root .brief-status{font-size:12px;font-weight:600;border-radius:6px;padding:2px 8px;color:var(--accent);background:color-mix(in srgb,currentColor 10%,transparent)}
+:root .brief-status[data-state=covered]{color:#206346}
+:root .brief-status[data-state=missing]{color:#a3352f}
+:root .brief-status[data-state=unchecked]{color:var(--muted)}
+:root[data-theme=dark] .brief-status[data-state=covered]{color:#9ae2bb}
+:root[data-theme=dark] .brief-status[data-state=missing]{color:#ffaaa2}

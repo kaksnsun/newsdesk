@@ -10,6 +10,7 @@ import yaml
 
 catalog = json.loads((Path(__file__).resolve().parent.parent / "search-engines.json").read_text())
 DEFAULT, TOPIC, STANDBY = (catalog[key] for key in ("default", "topic", "standby"))
+RETIRED_ENGINES = {"baidu", "sogou", "sogou wechat", "bilibili"}
 
 
 def configure_engines(path):
@@ -26,6 +27,9 @@ def configure_engines(path):
     pool = engine_filter.setdefault("keep_only", [])
     removed = set(engine_filter.get("remove", []))
     overrides = settings.setdefault("engines", [])
+    # Older installations kept both entries when a provider left the catalog.
+    pool[:] = [name for name in pool if name not in RETIRED_ENGINES]
+    overrides[:] = [entry for entry in overrides if entry["name"] not in RETIRED_ENGINES]
     by_name = {entry["name"]: entry for entry in overrides}
     for name in (*DEFAULT, *TOPIC, *STANDBY):
         if name in removed:
@@ -41,13 +45,13 @@ def configure_engines(path):
             entry.setdefault("inactive", False)
     if settings == original:
         return
-    with NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as temp:
-        try:
+    temp = NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False)
+    try:
+        with temp:
             yaml.safe_dump(settings, temp, allow_unicode=True, sort_keys=False)
-            temp.flush()
-            os.replace(temp.name, path)
-        finally:
-            Path(temp.name).unlink(missing_ok=True)
+        os.replace(temp.name, path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

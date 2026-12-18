@@ -3,7 +3,19 @@ import {renderWebsite,withBrowserSlot} from './website-browser.mjs';
 import {getDomain} from 'tldts';
 import {readWebsite,websiteURL,WebsiteError} from './website.mjs';
 import {model} from './research.mjs';
+import {isExcludedResearchItem} from './public/research-filter.js';
+import {isExcludedNewsPage,incompleteNewsText} from './news-sources.mjs';
 const normalize=text=>String(text||'').replace(/\s+/g,' ').trim();
+function excludedResearchPage(requestURL,page={url:requestURL}){
+ // Extraction failures and browser evidence use page-prefixed field names.
+ return page.code==='excluded_language'||isExcludedNewsPage(requestURL,page)||isExcludedResearchItem({
+  url:page.url||page.pageURL,language:page.language,
+  title:page.title||page.pageTitle,text:page.text||page.pageText
+ });
+}
+function excludedLanguage(){
+ return {failure:{error:'excluded_language',manualAllowed:false}};
+}
 function websiteErrorMessage(error,labels){
  const errorKeys={no_content:'pageNoContent',browser_failed:'automaticReadingDidNotCompleteRetryOrPaste',browser_unavailable:'automaticReadingDidNotCompleteRetryOrPaste',fetch_failed:'pageNetwork',timeout:'pageTimeout',decode_failed:'pageDecode',unsupported_encoding:'pageEncoding',access_blocked:'pageVerification',invalid_url:'websiteInvalid',private_url:'websitePrivate',unsupported_type:'websiteUnsupported',too_large:'pageTooLarge',too_many_redirects:'pageRedirects'};
  const httpKeys={401:'pageSignIn',403:'pageForbidden',404:'pageNotFound',410:'pageGone',429:'pageRateLimited'};
@@ -12,10 +24,19 @@ function websiteErrorMessage(error,labels){
 }
 export async function readWebsiteAssisted(input,{endpoint,reader=readWebsite,fetcher=fetch,renderer=renderWebsite,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),signal,onProgress=()=>{}}={}){
  const attempts=[];let error;
+ const research=input.research===true||['read','render'].includes(input.articleStage);
  signal?.throwIfAborted();
+ if(research&&excludedResearchPage(input.url))return excludedLanguage();
  for(let retry=0;retry<2;retry++){
-  try{signal?.throwIfAborted();onProgress({phase:'reading'});const page=await reader(input.url,{signal});return {...page,extractionMethod:page.extractionMethod||'readability',attempts:[...attempts,{method:'direct',ok:true}]};}
+  try{
+   signal?.throwIfAborted();
+   onProgress({phase:'reading'});
+   const page=await reader(input.url,{signal,research});
+   if(research&&excludedResearchPage(input.url,page))return excludedLanguage();
+   return {...page,extractionMethod:page.extractionMethod||'readability',attempts:[...attempts,{method:'direct',ok:true}]};
+  }
   catch(e){signal?.throwIfAborted();error=e;attempts.push({method:'direct',ok:false,error:e.code,status:e.status});
+   if(research&&excludedResearchPage(input.url,e))return excludedLanguage();
    const transient=(e.code==='http_error'&&[408,429,500,502,503,504].includes(e.status))||(e.code==='fetch_failed'&&['ECONNRESET','EAI_AGAIN'].includes(e.networkCode));
    const retryAfter=Number(e.retryAfter);if(retry||!transient||(e.retryAfter&&(!Number.isFinite(retryAfter)||retryAfter>3)))break;
    onProgress({phase:'retrying'});await sleep(Math.max(700,retryAfter*1000||0));signal?.throwIfAborted();
@@ -33,8 +54,9 @@ export async function readWebsiteAssisted(input,{endpoint,reader=readWebsite,fet
    try{
     const rendered=await renderer({
      url:error.pageURL||input.url,html:native?undefined:error.pageHTML,
-     native,signal
+     native,signal,research
     });
+    if(research&&excludedResearchPage(input.url,rendered))return excludedLanguage();
     attempts.push({method,ok:!!rendered.text});
     if(rendered.text)return {...rendered,attempts};
     if(rendered.pageText||!error.pageText){
@@ -42,6 +64,7 @@ export async function readWebsiteAssisted(input,{endpoint,reader=readWebsite,fet
     }
    }catch(e){
     signal?.throwIfAborted();
+    if(research&&excludedResearchPage(input.url,e))return excludedLanguage();
     attempts.push({method,ok:false,error:e.code||'browser_failed',status:e.status});
     if(e.code==='access_blocked'||(!hasHTML&&(e.code==='unsupported_type'||(e.code==='http_error'&&e.status)))){
      error.code=e.code;
@@ -66,7 +89,12 @@ export async function readWebsiteAssisted(input,{endpoint,reader=readWebsite,fet
    for(const value of paragraphs){if(typeof value!=='string')throw Error('Invalid extraction');const paragraph=normalize(value);if(!paragraph)continue;const index=pageText.indexOf(paragraph,position);if(index<0)throw Error('Ungrounded extraction');position=index+paragraph.length;verified.push(paragraph);}
    const text=verified.join('\n\n');
    // Only a successfully fetched page with parser failure can become a source.
-   if(error.code==='no_content'&&text.length>=80)return {title:error.pageTitle||new URL(input.url).hostname,text,url:error.pageURL||input.url,siteName:new URL(error.pageURL||input.url).hostname,extractionMethod:'llm-verified',attempts};
+   if(error.code==='no_content'&&text.length>=80){
+    const page={title:error.pageTitle||new URL(input.url).hostname,text,url:error.pageURL||input.url,siteName:new URL(error.pageURL||input.url).hostname,extractionMethod:'llm-verified',attempts};
+    if(research&&excludedResearchPage(input.url,page))return excludedLanguage();
+    if(research&&incompleteNewsText(page.url,text))return {failure:{error:'access_blocked',manualAllowed:false}};
+    return page;
+   }
    result.diagnosis=String(data.diagnosis||'').slice(0,1000);result.nextStep=String(data.nextStep||'').slice(0,500);
   }catch{signal?.throwIfAborted();attempts.push({method:'llm',ok:false});result.assistanceError=labels.pageAssistanceFailed;}
   result.nextStep=result.nextStep||labels.pageManualNext;
@@ -131,22 +159,28 @@ export async function checkResearchArticle(input,{signal,onProgress=()=>{},reade
  const deadline=Date.now()+budget;
  try{
   if(!(budget>0))throw new WebsiteError('timeout');
-  if(reading)return await timedArticleWork(budget,signal,s=>withArticleSlot(input.url,s,()=>{
-   onProgress({phase:'reading'});
-   return timedArticleWork(Math.min(readLimitMs,budget),s,readSignal=>reader(input.url,{signal:readSignal}));
-  }));
+  if(excludedResearchPage(input.url))return excludedLanguage();
+  if(reading){
+   const page=await timedArticleWork(budget,signal,s=>withArticleSlot(input.url,s,()=>{
+    onProgress({phase:'reading'});
+    return timedArticleWork(Math.min(readLimitMs,budget),s,readSignal=>reader(input.url,{signal:readSignal,research:true}));
+   }));
+   return excludedResearchPage(input.url,page)?excludedLanguage():page;
+  }
   onProgress({phase:'queuedRender'});
   return await timedArticleWork(budget,signal,s=>browserSlot(s,render=>withArticleSlot(input.url,s,async()=>{
    s.throwIfAborted();
    const remaining=deadline-Date.now();
    if(remaining<=0)throw new WebsiteError('timeout');
    onProgress({phase:'rendering'});
-   const page=await timedArticleWork(remaining,s,renderSignal=>render({url:input.url,native:true,renderBudgetMs:remaining,signal:renderSignal}));
+   const page=await timedArticleWork(remaining,s,renderSignal=>render({url:input.url,native:true,research:true,renderBudgetMs:remaining,signal:renderSignal}));
+   if(excludedResearchPage(input.url,page))return excludedLanguage();
    if(!page?.text?.trim())throw new WebsiteError('no_content');
    return page;
   })));
  }catch(error){
   signal?.throwIfAborted();
+  if(excludedResearchPage(input.url,error))return excludedLanguage();
   const {code,status}=error;
   const remainingMs=deadline-Date.now();
   if(reading&&remainingMs>0&&(['timeout','fetch_failed','no_content','decode_failed','unsupported_encoding'].includes(code)
