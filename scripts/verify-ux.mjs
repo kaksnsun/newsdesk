@@ -21,11 +21,11 @@ const api=async action=>{
 const read=async()=>decodeLibrary(new Map((await api('load')).rows));
 const browser=await chromium.launch({channel:'chrome'});
 try{
- const page=await browser.newPage();page.setDefaultTimeout(6000);
+ const page=await browser.newPage({locale:"zh-CN"});page.setDefaultTimeout(6000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  async function ready(){await page.locator('#homeStartWriting').getByText('Start writing').waitFor();}
  async function saved(){await page.evaluate(async()=>{await (await import('/library-client.js')).library.flush();});}
- const legacy={projects:[{id:'legacy',name:'Original project',sources:[{id:'s',text:'Interview notes',name:'Source'}],research:{rounds:[]}}],personalStyles:[{id:'style',name:'Wire',rules:'Attribute statements'}],lang:'en'};
+ const legacy={projects:[{id:'legacy',name:'Original project',sources:[{id:'s',text:'Interview notes',name:'Source'}],research:{rounds:[]}}],personalStyles:[{id:'style',name:'Wire',rules:'Attribute statements'}],lang:'zh'};
  const context=page.context();
  await page.goto(base+'/icons/file-text.svg');
  await page.evaluate(data=>{localStorage.setItem('newsroom-local',JSON.stringify(data));localStorage.setItem('newsroom-api-keys','{"fixture":"secret-fixture"}');},legacy);
@@ -60,6 +60,9 @@ try{
  assert.match(await readFile(await (await articleDownload).path(),'utf8'),/Interview C/);
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Settings',exact:true}).first().click();
+ assert.equal(await page.locator('html').getAttribute('lang'),'en');
+ assert.equal(await page.locator('#settingsLanguage, #outputLanguage, .language-select').count(),0);
+ await page.locator('#settings').getByText('Color mode',{exact:true}).waitFor();
  assert.equal(await page.locator('#libraryBackup').isVisible(),false);
  await page.locator('#libraryHistory').click();await page.locator('#libraryBackup').click();
  await page.locator('#libraryFeedback').getByText('Backup created.').waitFor();
