@@ -140,7 +140,7 @@ npm start
 
 ### 3. 用同一批材料写一篇解释性报道
 
-进入 **Write**，勾选刚才的两份素材，文风选 **Explainer**，输出语言选 **English**。在输入框写明读者、比较对象和证据要求，然后点 **Run**。
+进入 **Write**，勾选刚才的两份素材，文风选 **Explainer**。写作和修改固定使用英文。在输入框写明读者、比较对象和证据要求，然后点 **Run**。
 
 > If El Niño develops in 2027, what could it mean for Pacific Rim economies? Write a short explainer for business readers. Compare fisheries in Peru with agriculture in Indonesia. Attribute the historical evidence and flag what remains unknown.
 
@@ -160,7 +160,7 @@ npm start
 
 ![英文编辑器中的示例稿，以及可对照和采纳的导语修改](docs/images/first-story/04-review.png)
 
-界面支持英语、西班牙语、法语、简体中文、日语和韩语。
+当前版本的界面、写作和修改均使用英文。旧版截图中可能仍有语言选择器。
 
 ## 数据、备份与隐私
 

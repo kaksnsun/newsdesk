@@ -10,9 +10,6 @@
     "ansa",
     "tagesschau",
     "naver news",
-    "baidu",
-    "sogou",
-    "sogou wechat",
     "arxiv",
     "crossref",
     "europepmc",
@@ -40,7 +37,6 @@
     "openverse",
     "tineye",
     "wikicommons.images",
-    "bilibili",
     "ina",
     "youtube",
     "podchaser",
@@ -48,6 +44,15 @@
     "imdb",
     "steam",
     "elasticsearch"
+  ],
+  "news": [
+    {"name": "AP", "site": "apnews.com", "language": "en", "access": "public-text", "articlePath": "^/article/"},
+    {"name": "BBC News", "site": "bbc.com/news", "language": "en", "also": ["bbc.co.uk/news"], "access": "public-text", "articlePath": "^/news/(articles/|[a-z-]+-[0-9]+)"},
+    {"name": "TechCrunch", "site": "techcrunch.com", "language": "en", "access": "public-text", "articlePath": "^/\\d{4}/\\d{2}/\\d{2}/"},
+    {"name": "The Straits Times", "site": "straitstimes.com", "language": "en", "access": "public-text", "articlePath": "^/[^/]+/(?:[^/]+/)*[^/]+-[^/]+/?$", "requireFreeMarker": true},
+    {"name": "World Bank", "site": "worldbank.org/en/news", "language": "en", "also": ["worldbank.org/ext/en/news"], "type": "institution", "access": "public-text", "articlePath": "^/(?:ext/)?en/news/(press-release|feature|statement|speech)/"},
+    {"name": "UN News", "site": "news.un.org/en", "language": "en", "type": "institution", "access": "public-text", "articlePath": "^/en/story/"},
+    {"name": "WHO", "site": "who.int/news", "language": "en", "type": "institution", "access": "public-text", "articlePath": "^/news/item/"}
   ],
   "standby": [
     "duckduckgo",

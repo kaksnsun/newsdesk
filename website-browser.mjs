@@ -33,7 +33,7 @@ export function withBrowserSlot(signal,work){
  return aborted?Promise.race([job,aborted]).finally(()=>signal.removeEventListener('abort',cancel)):job;
 }
 
-async function renderInBrowser({url,html,native=false,renderBudgetMs,signal:externalSignal},{resourceRequest=pageRequest}={}){
+async function renderInBrowser({url,html,native=false,research=false,renderBudgetMs,signal:externalSignal},{resourceRequest=pageRequest}={}){
  let browser,timer,proxy;
  const controller=new AbortController();
  const stop=()=>{controller.abort(externalSignal?.reason);void browser?.close().catch(()=>{});};
@@ -84,7 +84,7 @@ async function renderInBrowser({url,html,native=false,renderBudgetMs,signal:exte
   const rendered=await page.content();
   if(Buffer.byteLength(rendered)>3_000_000)throw new WebsiteError('too_large');
   if(blockedPage(rendered))throw new WebsiteError('access_blocked');
-  try{return {...extractWebsite(rendered,url),extractionMethod:native?'browser-direct':'browser'};}catch(error){if(error.code!=='no_content')throw error;}
+  try{return {...extractWebsite(rendered,url,{research}),extractionMethod:native?'browser-direct':'browser'};}catch(error){if(error.code!=='no_content')throw error;}
   return pageEvidence(rendered,url);
  }catch(error){if(externalSignal?.aborted)throw externalSignal.reason;throw error instanceof WebsiteError?error:new WebsiteError('browser_failed');}
  finally{externalSignal?.removeEventListener('abort',stop);clearTimeout(timer);controller.abort();proxy?.close();await browser?.close().catch(()=>{});}
