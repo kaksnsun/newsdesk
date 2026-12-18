@@ -1,16 +1,17 @@
-import {words,languageNames,resolveInterfaceLanguage} from './locales/index.js';
+import {words} from './locales/index.js';
 
-export function defaultWritingTitle(projectName,task,language){
+export function defaultWritingTitle(projectName,task){
  const key={summary:'materialSummary',outline:'outlineLabel'}[task];
  if(!key)return projectName;
- const suffix=words[resolveInterfaceLanguage(language)][key];
- return projectName+(language==='zh'?'｜':' — ')+suffix;
+ return projectName+' — '+words.en[key];
 }
-export const articleFields=['markdownMode','outputLanguage','style','styleRules','reference','negativePrompt','brief','title','article'];
+export const articleFields=['markdownMode','style','styleRules','reference','negativePrompt','brief','title','article'];
 export function makeWriting(project, values={}, id=crypto.randomUUID()) {
- return {id,name:'',markdownMode:'off',outputLanguage:'en',style:'',styleRules:'',reference:'',negativePrompt:'',brief:'',title:'',article:'',started:'explore',action:'draft',selectedSourceIds:(project.sources||[]).map(s=>s.id),autoSelectSources:true,annotations:[],undo:[],redo:[],...values};
+ return {id,name:'',markdownMode:'off',style:'',styleRules:'',reference:'',negativePrompt:'',brief:'',title:'',article:'',started:'explore',action:'draft',selectedSourceIds:(project.sources||[]).map(s=>s.id),autoSelectSources:true,annotations:[],undo:[],redo:[],...values,outputLanguage:'en'};
 }
-export function migrateProject(project,language='en') {
+export function migrateProject(project) {
+ // Keep older library records compatible without changing saved article text.
+ if(Object.hasOwn(project,'outputLanguage'))project.outputLanguage='en';
  project.sources ||= [];project.importedArticles ||= [];
  const imports=project.sources.filter(s=>s.kind==='article');
  for(const source of imports)if(!project.importedArticles.some(a=>a.id===source.id))project.importedArticles.push({...source});
@@ -20,18 +21,18 @@ export function migrateProject(project,language='en') {
  project.nextSourceNumber=Math.max(project.nextSourceNumber||1,next+1);
  if(!Array.isArray(project.writings)||!project.writings.length){
   const legacy=Object.fromEntries(articleFields.filter(k=>project[k]!==undefined).map(k=>[k,project[k]]));
-  project.writings=[makeWriting(project,{...legacy,outputLanguage:Object.hasOwn(languageNames,legacy.outputLanguage)?legacy.outputLanguage:language,markdownMode:legacy.markdownMode==='on'?'on':'off'})];
+  project.writings=[makeWriting(project,{...legacy,markdownMode:legacy.markdownMode==='on'?'on':'off'})];
  }
  const localSourceIds=new Set([...project.sources,...(project.deletedSources||[])].map(source=>source.id));
  for(const writing of project.writings){
-  if(!Object.hasOwn(languageNames,writing.outputLanguage))writing.outputLanguage=resolveInterfaceLanguage(language);
+  writing.outputLanguage='en';
   if(writing.started==='generated'&&writing.article?.trim()&&!writing.title?.trim()){
-   writing.title=defaultWritingTitle(project.name,writing.action,writing.outputLanguage);
+   writing.title=defaultWritingTitle(project.name,writing.action);
   }
   writing.annotations ||= [];writing.undo ||= [];writing.redo ||= [];
   writing.selectedSourceIds=Array.isArray(writing.selectedSourceIds)?writing.selectedSourceIds.filter(id=>localSourceIds.has(id)):project.sources.map(source=>source.id);
   if(writing.action===undefined)writing.action='draft';}
- if(!project.writings.some(w=>!w.deletedAt))project.writings.push(makeWriting(project,{outputLanguage:language}));
+ if(!project.writings.some(w=>!w.deletedAt))project.writings.push(makeWriting(project));
  if(!project.writings.some(w=>w.id===project.activeWritingId&&!w.deletedAt))project.activeWritingId=project.writings.find(w=>!w.deletedAt).id;
  return project;
 }
