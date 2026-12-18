@@ -8,6 +8,105 @@ const endpoint=(base,path)=>new URL(path,base+'/');
 const text='A reported article containing exact statements from a named public source, without any invented claims or conclusions.';
 const fetcher=data=>async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(data)},finish_reason:'stop'}]}),{headers:{'content-type':'application/json'}});
 const failure=details=>async()=>{throw new WebsiteError('no_content',{pageText:text,pageURL:input.url,pageTitle:'Report',...details})};
+const publisherURL='https://apnews.com/article/1';
+const spanish='Los vecinos de la ciudad se reunieron en la plaza central para conocer los resultados de las elecciones. Las autoridades locales informaron de que la participación aumentó este año en todos los distritos.';
+const english='Residents of the city gathered in the main square to hear the election results. The local authorities reported that voter turnout had increased in every district this year.';
+test('Research enforces English on curated publishers without restricting ordinary sites or library imports',async()=>{
+ const page={url:publisherURL,title:'Election results',text:spanish};
+ const reader=async()=>page;
+ const excluded={failure:{error:'excluded_language',manualAllowed:false}};
+ assert.deepEqual(await checkResearchArticle({url:publisherURL,articleStage:'read'},{reader}),excluded);
+ assert.deepEqual(await checkResearchArticle({url:input.url,articleStage:'render'},{
+  browserSlot:(_signal,work)=>work(reader)
+ }),excluded);
+ assert.deepEqual(await readWebsiteAssisted({url:publisherURL,research:true},{reader}),excluded);
+ assert.equal((await readWebsiteAssisted({url:publisherURL},{reader})).text,spanish);
+ assert.equal((await checkResearchArticle({url:input.url,articleStage:'read'},{
+  reader:async()=>({url:input.url,text:spanish,language:'es'})
+ })).text,spanish);
+ assert.equal((await checkResearchArticle({url:publisherURL,articleStage:'read'},{
+  reader:async()=>({...page,language:'en-US',text:english})
+ })).text,english);
+});
+
+test('Research checks publisher redirects and HTTP language before accepting a response',async()=>{
+ for(const result of [
+  {redirect:'https://www.bbc.com/mundo/articles/xyz'},
+  {contentType:'text/plain',language:'es',bytes:Buffer.from(english)}
+ ]){
+  let calls=0;
+  const reader=(url,options)=>readWebsite(url,{...options,request:async()=>{calls++;return result;}});
+  const data=await checkResearchArticle({url:'https://www.bbc.com/news/articles/xyz',articleStage:'read'},{reader});
+  assert.equal(data.failure?.error,'excluded_language');
+  assert.equal(calls,1);
+ }
+});
+
+test('Research checks publisher evidence before model assistance and rechecks the selected paragraphs',async()=>{
+ const request={...input,url:publisherURL,research:true};
+ const evidence={pageURL:publisherURL,pageText:spanish};
+ let modelCalls=0;
+ const extract=async()=>{modelCalls++;return fetcher({paragraphs:[spanish]})();};
+ for(const rendered of [false,true]){
+  const result=await readWebsiteAssisted(request,{
+   endpoint,fetcher:extract,
+   reader:failure(rendered?{pageURL:publisherURL,pageText:'',pageHTML:'<html></html>'}:evidence),
+   renderer:async()=>evidence
+  });
+  assert.equal(result.failure?.error,'excluded_language');
+ }
+ assert.equal(modelCalls,0);
+ const pageText=(english+' ').repeat(20)+spanish;
+ const result=await readWebsiteAssisted(request,{
+  endpoint,fetcher:extract,reader:failure({pageURL:publisherURL,pageText})
+ });
+ assert.equal(modelCalls,1);
+ assert.equal(result.failure?.error,'excluded_language');
+});
+
+test('Research checks the article after reading or rendering, without blocking direct library imports',async()=>{
+ const article={url:input.url,title:'Markets',text:'本周国际市场价格出现了较大幅度的变化。'.repeat(10)};
+ const reader=async()=>article;
+ const excluded={failure:{error:'excluded_language',manualAllowed:false}};
+ assert.deepEqual(await checkResearchArticle({...input,articleStage:'read'},{reader}),excluded);
+ assert.deepEqual(await checkResearchArticle({...input,articleStage:'render'},{
+  browserSlot:(_signal,work)=>work(reader)
+ }),excluded);
+ assert.deepEqual(await readWebsiteAssisted({...input,research:true},{reader}),excluded);
+ assert.equal((await readWebsiteAssisted(input,{reader})).text,article.text);
+ const english=await checkResearchArticle({...input,articleStage:'read'},{reader:async()=>({text})});
+ assert.equal(english.text,text);
+});
+
+test('Research respects declared language and stops on redirects to Chinese editions',async()=>{
+ for(const result of [
+  {redirect:'https://zh.wikipedia.org/wiki/Example'},
+  {contentType:'text/html',bytes:Buffer.from('<html lang="zh-Hant"><body>Brief.</body></html>')},
+  {contentType:'text/html',bytes:Buffer.from(`<html><script type="application/ld+json">{"@type":"NewsArticle","inLanguage":"zh-CN","articleBody":"${text}"}</script></html>`)},
+  {contentType:'text/plain',language:'zh-CN',bytes:Buffer.from(text)}
+ ]){
+  let calls=0;
+  const reader=(url,options)=>readWebsite(url,{...options,request:async()=>{calls++;return result;}});
+  const data=await checkResearchArticle({...input,articleStage:'read'},{reader});
+  assert.equal(data.failure?.error,'excluded_language');
+  assert.equal(calls,1);
+ }
+});
+
+test('Research rejects Chinese extraction evidence before contacting the model',async()=>{
+ let requests=0;
+ const pageText='這是新聞報導的繁體中文內容。'.repeat(12);
+ for(const rendered of [false,true]){
+  const data=await readWebsiteAssisted({...input,research:true},{
+   endpoint,
+   reader:failure(rendered?{pageText:'',pageHTML:'<html></html>'}:{pageText}),
+   renderer:async()=>({pageText}),
+   fetcher:async()=>{requests++;return fetcher({paragraphs:[pageText]})();},
+  });
+  assert.equal(data.failure?.error,'excluded_language');
+ }
+ assert.equal(requests,0);
+});
 test('normal extraction avoids model calls',async()=>{const data=await readWebsiteAssisted(input,{endpoint,reader:async()=>({text,title:'Report',url:input.url}),fetcher:async()=>assert.fail('unexpected model call')});assert.equal(data.extractionMethod,'readability');});
 test('model fallback accepts only exact ordered page paragraphs',async()=>{const data=await readWebsiteAssisted(input,{endpoint,reader:failure(),fetcher:fetcher({paragraphs:[text]})});assert.equal(data.text,text);assert.equal(data.extractionMethod,'llm-verified');const bad=await readWebsiteAssisted(input,{endpoint,reader:failure(),fetcher:fetcher({paragraphs:[text+' invented']})});assert.equal(bad.text,undefined);assert.equal(bad.failure.error,'no_content');assert.ok(bad.failure.assistanceError);});
 test('blocked page gets a diagnosis and cannot become a source',async()=>{const data=await readWebsiteAssisted(input,{endpoint,reader:async()=>{throw new WebsiteError('http_error',{status:403});},fetcher:fetcher({paragraphs:[],diagnosis:'网站拒绝请求，可能触发访问验证。',nextStep:'请在浏览器中确认访问权限。'})});assert.equal(data.failure.httpStatus,403);assert.match(data.failure.message,/403/);assert.match(data.failure.diagnosis,/拒绝/);assert.equal(data.text,undefined);});

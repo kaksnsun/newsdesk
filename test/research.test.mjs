@@ -122,12 +122,16 @@ test('a model 405 during planning still searches the original query and returns 
   const target=new URL(url);
   if(target.hostname==='model.local')return new Response('Method Not Allowed',{status:405});
   searched.push([target.searchParams.get('q'),target.searchParams.get('language')]);
-  return response({results:[{url:'https://example.com/elections',title:'Election coverage',content:'Election coverage snippet'}]});
+  return response({results:[
+   {url:'https://example.org/old',title:'選舉報道'},
+   {url:'https://example.com/elections',title:'Election coverage',content:'Election coverage snippet'}
+  ]});
  }});
- assert.deepEqual(searched,[['美国中期选举','zh-CN']]);
+ assert.deepEqual(searched,[['美国中期选举','en-US']]);
  assert.deepEqual(result.modelIssues,[{stage:'planning',status:405}]);
  assert.equal(result.sentForRanking,0);
  assert.deepEqual(result.results,[]);
+ assert.equal(result.candidates.length,1);
  assert.equal(result.candidates[0].snippet,'Election coverage snippet');
  assert.equal(result.candidates[0].score,undefined);
 });
@@ -154,14 +158,40 @@ test('a later ranking failure preserves completed scores and the remaining links
  assert.ok(result.candidates.every(item=>item.score===undefined));
 });
 
-test('a Wikipedia infobox provides a background link when web results are empty',async()=>{
- const url='https://zh.wikipedia.org/wiki/Example';
+test('an eligible Wikipedia infobox provides a background link when web results are empty',async()=>{
+ const url='https://en.wikipedia.org/wiki/Example';
  const result=await searchQueries('http://searx.local',['topic'],{
-  fetcher:async()=>response({results:[],infoboxes:[{id:url,infobox:'Background',content:'A search excerpt'}]})
+  fetcher:async()=>response({results:[],infoboxes:[
+   {id:'https://zh.wikipedia.org/wiki/Example',infobox:'Background',content:'A search excerpt'},
+   {id:'https://en.wikipedia.org/wiki/Other',infobox:'Background',content:'中文内容'},
+   {id:url,infobox:'Background',content:'A search excerpt'}
+  ]})
  });
  assert.equal(result.results[0].url,url);
  assert.equal(result.results[0].snippet,'A search excerpt');
  assert.equal(result.stats.returned,1);
+});
+
+test('external search filters Chinese results and redirects before taking 20 results or retrying engines',async()=>{
+ const requests=[];
+ const reports=Array.from({length:21},(_,i)=>({url:'https://example.org/report/'+i}));
+ const excluded=[
+  {url:'https://go/?url=https%3A%2F%2Fmp.weixin.qq.com%2Fs%2F123'},
+  {url:'https://go/short',original_url:'https://example.org/zh-hant/story'},
+  {url:'https://example.net/post',engine:'baidu'},
+  {url:'https://example.com/news',language:'zh_TW'},
+  {url:'https://example.com/story',title:'News',snippet:'本周市场动态'}
+ ];
+ const result=await searchQueries('http://search.local',['news'],{
+  engines:['bing','sogou','bilibili'],language:'zh-Hant',sleep:async()=>{},
+  fetcher:async url=>{
+   requests.push([url.searchParams.get('engines'),url.searchParams.get('language')]);
+   return response({results:[...excluded,...reports],unresponsive_engines:[['sogou wechat','timeout']]});
+  }
+ });
+ assert.deepEqual(requests,[['bing','en-US']]);
+ assert.deepEqual(result.results.map(item=>item.url),reports.slice(0,20).map(item=>item.url));
+ assert.deepEqual(result.warnings,[]);
 });
 
 test('model connection probe validates a bounded completion without exposing upstream errors',async()=>{
@@ -214,7 +244,7 @@ test('ranking timeout reports the ranking deadline and preserves unscored search
   if(!request.candidates)return response({choices:[{message:{content:'{"queries":["topic"]}'}}]});
   throw new DOMException('Timed out','TimeoutError');
  }});
- assert.deepEqual(result.modelIssues,[{stage:'ranking',timedOut:true,timeoutSeconds:180}]);
+ assert.deepEqual(result.modelIssues,[{stage:'ranking',timedOut:true,timeoutSeconds:600}]);
  assert.equal(result.candidates.length,1);
  assert.equal(result.candidates[0].url,'https://example.com/source');
 });
@@ -308,7 +338,6 @@ test('Research uses the current query language across planning, primary and back
   ['en','en-US','English','How are climate policies changing?'],
   ['es','es','Spanish','¿Cómo cambia la política climática?'],
   ['fr','fr','French','Comment évolue la politique climatique ?'],
-  ['zh','zh-CN','Chinese','APEC 对深圳有什么影响？'],
   ['ja','ja','Japanese','日本の気候政策はどう変わった？'],
   ['ko','ko','Korean','한국의 기후 정책은 어떻게 바뀌었나요?']
  ]){
@@ -332,8 +361,46 @@ test('Research uses the current query language across planning, primary and back
  }
 });
 
+test('Chinese requests use translated queries on primary and backup routes and omit Chinese material from ranking',async()=>{
+ const request='APEC 对深圳有什么影响？',translated='APEC impact on Shenzhen';
+ const calls=[],prompts=[];
+ const result=await performResearch({
+  query:request,mode:'more',model:'local',baseURL:'http://model.local/v1',searchURL:'http://searx.local',
+  previous:[{url:'https://other.org/news',title:'旧闻'}],previousEngines:['baidu','google'],
+  engineGroups:{default:['bing'],topic:['sogou wechat','pubmed'],standby:['google','bilibili']}
+ },{endpoint,fetcher:async(url,options)=>{
+  const target=new URL(url);
+  if(target.hostname==='model.local'){
+   const messages=JSON.parse(options.body).messages;
+   const input=JSON.parse(messages[1].content);
+   prompts.push({input,instructions:messages[0].content});
+   const answer=input.candidates
+    ?{items:input.candidates.map(({id})=>({id,score:92,recommended:true,summary:'摘要内容',reason:'值得推薦'}))}
+    :{language:'zh',queries:[request,translated],topicEngines:['sogou wechat','pubmed']};
+   return response({choices:[{message:{content:JSON.stringify(answer)}}]});
+  }
+  const params=target.searchParams;
+  calls.push([params.get('engines'),params.get('language'),params.get('q')]);
+  return response({results:[
+   {url:'https://other.org/discard',content:'中文新聞'},
+   {url:'https://mp.weixin.qq.com/s/b',title:'Blocked publisher'},
+   {url:calls.length===1?'https://example.org/story':'https://example.com/story',content:'Original English snippet'}
+  ]});
+ }});
+ assert.deepEqual(calls,[['pubmed','en-US',translated],['google','en-US',translated]]);
+ assert.deepEqual(result.queries,[translated]);
+ assert.deepEqual(prompts[0].input.availableTopicEngines,['pubmed']);
+ assert.deepEqual(prompts[0].input.previouslyUsed,['google']);
+ assert.equal(prompts[0].input.request,request);
+ assert.deepEqual(prompts[1].input.previous,[]);
+ assert.match(prompts[1].instructions,/original articles in English/);
+ assert.deepEqual(prompts[1].input.candidates.map(item=>item.snippet),['Original English snippet','Original English snippet']);
+ assert.equal(result.results.length,2);
+ assert.ok(result.results.every(item=>item.summary==='Original English snippet'&&item.reason===''));
+});
+
 test('Research without a planner detects input locally and leaves neutral terms unrestricted',async()=>{
- for(const [query,expected] of [['Anthropic 上市','zh-CN'],['일본의 경제 정책','ko'],['APEC の経済効果','ja'],['Comment évolue la politique climatique en Europe ?','fr'],['Cómo afecta la inteligencia artificial al mercado laboral','es'],['What is the effect of climate change on coastal areas?','en-US'],['2027','all'],['APEC','all']]){
+ for(const [query,expected] of [['Anthropic 上市','en-US'],['일본의 경제 정책','ko'],['APEC の経済効果','ja'],['Comment évolue la politique climatique en Europe ?','fr'],['Cómo afecta la inteligencia artificial al mercado laboral','es'],['What is the effect of climate change on coastal areas?','en-US'],['2027','all'],['APEC','all']]){
   let actual;
   await performResearch({query,language:'fr',searchURL:'http://search.local'},{fetcher:async url=>{
    actual=new URL(url).searchParams.get('language');
