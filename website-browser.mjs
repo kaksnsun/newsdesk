@@ -1,3 +1,4 @@
+import {isHashRoute} from './public/research-model.js';
 import {access} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
 import {pageRequest,websiteURL,extractWebsite,pageEvidence,blockedPage,WebsiteError} from './website.mjs';
@@ -39,7 +40,10 @@ async function renderInBrowser({url,html,native=false,research=false,renderBudge
  const stop=()=>{controller.abort(externalSignal?.reason);void browser?.close().catch(()=>{});};
  externalSignal?.throwIfAborted();externalSignal?.addEventListener('abort',stop,{once:true});
  try{
-  url=websiteURL(url).href;
+  const requested=websiteURL(url);
+  const hash=new URL(url).hash;
+  if(native&&isHashRoute(hash))requested.hash=hash;
+  url=requested.href;
   if(native)proxy=await startWebsiteBrowserProxy(controller.signal);
   controller.signal.throwIfAborted();
   browser=await chromium.launch({
@@ -75,7 +79,10 @@ async function renderInBrowser({url,html,native=false,research=false,renderBudge
    if(!response?.ok())throw new WebsiteError('http_error',{status:response?.status()});
    const contentType=response.headers()['content-type']||'';
    if(!/text\/(html|plain)|application\/xhtml\+xml/i.test(contentType))throw new WebsiteError('unsupported_type');
-   url=websiteURL(page.url()).href;
+   const destination=websiteURL(page.url());
+   const destinationHash=new URL(page.url()).hash;
+   if(isHashRoute(destinationHash))destination.hash=destinationHash;
+   url=destination.href;
   }
   // Allow a bounded hydration window without waiting for tracking requests.
   const before=await page.locator('body').innerText();

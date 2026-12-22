@@ -1,3 +1,4 @@
+import {isHashRoute} from './public/research-model.js';
 import {words,resolveInterfaceLanguage,languageNames} from './public/locales/index.js';
 import {renderWebsite,withBrowserSlot} from './website-browser.mjs';
 import {getDomain} from 'tldts';
@@ -22,12 +23,17 @@ function websiteErrorMessage(error,labels){
  const key=error.code==='http_error'?(httpKeys[error.status]||'pageHttp'):errorKeys[error.code];
  return key?labels[key].replace('{status}',String(error.status??'—')):error.code||labels.pageNetwork;
 }
+function needsBrowserRoute(url){
+ try{return isHashRoute(new URL(url).hash);}catch{return false;}
+}
+
 export async function readWebsiteAssisted(input,{endpoint,reader=readWebsite,fetcher=fetch,renderer=renderWebsite,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),signal,onProgress=()=>{}}={}){
  const attempts=[];let error;
  const research=input.research===true||['read','render'].includes(input.articleStage);
  signal?.throwIfAborted();
  if(research&&excludedResearchPage(input.url))return excludedLanguage();
- for(let retry=0;retry<2;retry++){
+ if(needsBrowserRoute(input.url))error=new WebsiteError('no_content');
+ for(let retry=0;!needsBrowserRoute(input.url)&&retry<2;retry++){
   try{
    signal?.throwIfAborted();
    onProgress({phase:'reading'});
@@ -160,6 +166,7 @@ export async function checkResearchArticle(input,{signal,onProgress=()=>{},reade
  try{
   if(!(budget>0))throw new WebsiteError('timeout');
   if(excludedResearchPage(input.url))return excludedLanguage();
+  if(reading&&needsBrowserRoute(input.url))return {needsRender:true,remainingMs:budget};
   if(reading){
    const page=await timedArticleWork(budget,signal,s=>withArticleSlot(input.url,s,()=>{
     onProgress({phase:'reading'});

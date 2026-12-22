@@ -102,7 +102,7 @@ Open the gear menu and select **Settings → Models**. Under **Language model**,
 
 ### 2. Create a project and collect evidence
 
-On the home page, select **Start writing** and name your project **El Niño in 2027: Pacific Rim economies**. Open **Research**, enter `2027 El Niño` and select **Start search**.
+On the home page, select **Start writing** and name your project **El Niño in 2027: Pacific Rim economies**. Open **Research**, enter `2027 El Niño` and choose **Fast search** or **Full search**. The home page lists the three most recently opened projects, including those you only viewed.
 
 In one saved search, Newsdesk returned **53 results**. It recommended **8** and could read the full text of **7** of those eight. Start with **Recommended** and open the original articles. The model scores how closely each title and snippet fits your query. Use that score to choose what to read first. The likelihood of El Niño in 2027 is a separate scientific question.
 
@@ -112,7 +112,9 @@ In one saved search, Newsdesk returned **53 results**. It recommended **8** and 
 | [SSRN paper on Pacific Island preparedness](https://www.ssrn.com/abstract=7689802) | 95/100 | How island communities might plan infrastructure, staffing and budgets. This result required manual text import. |
 | [The Conversation on uncertainty around a “super El Niño”](https://theconversation.com/a-super-el-nino-why-its-too-early-to-forecast-one-with-certainty-but-not-too-soon-to-prepare-282574) | 95/100 | How to discuss preparedness while the strength of a future event is uncertain. |
 
-When a result has readable text, select **Add to Source** to keep it. For a result marked for manual import, open the original and use **Paste article text** to add the text you can access.
+Newsdesk checks article text for **Recommended** first. Select **Lower relevance** to start checking that group. For a short product name, a scored match needs at least 70 points and all name words in order, with up to two extra words in the title or original snippet between them.
+
+Use **Add to Source** to save one readable article. **Add all** saves the available articles in the selected group once all requested checks finish. You can leave other groups unopened. For manual import, open the original and select **Go to paste** to supply the text you can access.
 
 To narrow the search to the two economies in this story, try the following question.
 
@@ -133,11 +135,13 @@ For the Peru–Indonesia comparison, the author separately added two historical 
 
 ### 3. Draft an explainer
 
-Open **Write**, select both sources and choose **Explainer** as the style. Newsdesk writes and revises in English. Give the model a reader, a reporting angle and an evidence requirement, then select **Run**.
+Open **Write** and choose **Write & edit**. Use **Chat first** if you want to discuss the angle before drafting. In **Full article**, select both sources and choose **Explainer** as the style. Newsdesk writes and revises in English. Give the model a reader, a reporting angle and an evidence requirement, then select **Run**.
 
 > If El Niño develops in 2027, what could it mean for Pacific Rim economies? Write a short explainer for business readers. Compare fisheries in Peru with agriculture in Indonesia. Attribute the historical evidence and flag what remains unknown.
 
 ![The writing prompt with Explainer, two sources and English selected](docs/images/first-story/03-write.png)
+
+If **Additional sources needed** appears during planning, review each suggestion and add supporting material before continuing. After generation, open **Brief coverage** to compare the draft with the plan. Verify facts against the original sources.
 
 If you cover this beat regularly, you can save a personal style. Open **Styles**, create a style such as **Pacific Rim economic brief** and add a representative piece of your own writing with **Upload sample** or **Paste sample**. Select **Generate style**, review the rules and select **Save style** to use them on future stories.
 
@@ -149,15 +153,17 @@ In the editor, select the sentence that introduces the two sectors. Ask for a mo
 
 > Lead with what readers can track in each sector. Keep the 2027 scenario conditional.
 
-Under **Suggested edits**, switch between **Before edit** and **After edit**. The suggested lead names two things to watch, anchoveta catches in Peru and drought conditions in Indonesia’s crop-growing regions. It keeps the opening “If El Niño develops in 2027.” Select **Accept** to use the revision or **Reject** to keep the original. Once the draft is saved locally, you can reopen the project to continue writing. Use the download button in the editor to export the finished story.
+In **Review suggestion**, compare **Before edit** with **After edit**. The suggested lead names two things to watch, anchoveta catches in Peru and drought conditions in Indonesia’s crop-growing regions. It keeps the opening “If El Niño develops in 2027.” Select **Accept** to use the revision or **Reject** to keep the original. Once the draft is saved locally, you can reopen the project to continue writing. Use the download button in the editor to export the finished story.
 
 ![Suggested edits showing the revised lead alongside the draft and the controls to accept or reject it](docs/images/first-story/04-review.png)
 
-The interface and writing tools use English. Earlier screenshots may show a language selector.
+After a manual change, choose **Save version** beside **Editor** to keep a snapshot. Use **Refresh citations** when suggested citation updates are available. The interface and writing tools use English. Earlier screenshots may show different controls.
 
 ## Storage, backups and privacy
 
 All projects share one local SQLite library. The default file is `~/Documents/Newsdesk/Newsdesk.newsdesk`. Use **Settings → System → Local storage** to change the folder. **Backup history** lets you back up or restore the whole library. Backups are in the adjacent `Newsdesk Backups/` folder. Restoring creates a snapshot of the current library first. To move to another Mac, stop Newsdesk before copying the library and the backups you want to keep.
+
+Research keeps successfully checked article text in this browser for up to seven days per project. The cache holds up to 300 articles or 16 million characters per library, evicting the oldest first. Clearing site data removes the cache. Library backups include articles saved to Source library and exclude temporary checks.
 
 API keys are stored in the current browser and may need to be entered again if you clear its data. Online searches send queries to search providers and request pages from source websites. When you run a remote model task, the configured service receives the prompt and the material needed for that task, such as selected sources, draft context or writing samples.
 

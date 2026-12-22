@@ -109,7 +109,7 @@ npm start
 
 ### 2. 建立项目，找到能支撑选题的材料
 
-在首页点 **Start writing**，将新项目命名为 **El Niño in 2027: Pacific Rim economies**。打开 **Research**，输入 `2027 El Niño`，点击 **Start search**。
+在首页点 **Start writing**，将新项目命名为 **El Niño in 2027: Pacific Rim economies**。打开 **Research**，输入 `2027 El Niño`，选择 **Fast search** 或 **Full search**。首页按最近打开的时间显示三个项目，只查看也会更新顺序。
 
 在一次保存的搜索中，Newsdesk 返回了 **53 条结果**，其中 **8 条进入推荐组，7 条可自动读取全文**。先看 **Recommended**，打开感兴趣的原文核对。模型根据标题和摘要评估每条结果与选题的相关性，分数可以帮助决定先读哪篇。判断 2027 年发生厄尔尼诺的概率，还需要查看科学预测本身。
 
@@ -119,7 +119,9 @@ npm start
 | [SSRN 上关于太平洋岛国应对厄尔尼诺的论文](https://www.ssrn.com/abstract=7689802) | 95/100 | 岛国如何规划基础设施、人手和预算。这一条需要手动导入正文。 |
 | [The Conversation 对“超级厄尔尼诺”预测不确定性的解读](https://theconversation.com/a-super-el-nino-why-its-too-early-to-forecast-one-with-certainty-but-not-too-soon-to-prepare-282574) | 95/100 | 在事件强度仍不确定时，怎样报道各地的准备工作。 |
 
-对可读取正文的结果，点击 **Add to Source** 加入素材库。对提示手动导入的结果，打开原文，通过 **Paste article text** 粘贴可以访问的正文。
+默认先检查 **Recommended** 的正文。点开 **Lower relevance** 后才开始检查该组。按产品短名称搜索时，已评分的结果需要达到 70 分，名称中的各个词还要在标题或原始摘要里按顺序出现，词间合计最多可以插入两个词。
+
+单篇正文可用后，点 **Add to Source** 加入素材库。本轮已启动的检查全部结束后，点 **Add all** 批量导入当前组可用的文章。未打开的组不影响导入。需要手动导入时，打开原文，通过 **Go to paste** 粘贴可访问的正文。
 
 要把范围缩小到本篇报道关注的两个经济体，可以接着搜索下面这个问题。
 
@@ -140,7 +142,7 @@ npm start
 
 ### 3. 用同一批材料写一篇解释性报道
 
-进入 **Write**，勾选刚才的两份素材，文风选 **Explainer**。写作和修改固定使用英文。在输入框写明读者、比较对象和证据要求，然后点 **Run**。
+进入 **Write**，选择 **Write & edit**。如果想先讨论选题，可用 **Chat first**。在 **Full article** 中勾选刚才的两份素材，文风选 **Explainer**。写作和修改固定使用英文。在输入框写明读者、比较对象和证据要求，然后点 **Run**。
 
 > If El Niño develops in 2027, what could it mean for Pacific Rim economies? Write a short explainer for business readers. Compare fisheries in Peru with agriculture in Indonesia. Attribute the historical evidence and flag what remains unknown.
 
@@ -150,21 +152,27 @@ npm start
 
 ![英文个人文风窗口，展示样文和 Generate style 按钮](docs/images/first-story/06-style.png)
 
+规划时出现 **Additional sources needed**，可逐条查看建议，补充素材后继续。生成后展开 **Brief coverage**，对照计划检查稿件，并回到原始素材核实事实。
+
 ### 4. 把笼统的导语改成读者能追踪的指标
 
 示例导语提到了秘鲁渔业和印尼农业。要让读者知道具体该观察什么，在编辑器里选中这句，输入修改要求并执行：
 
 > Lead with what readers can track in each sector. Keep the 2027 scenario conditional.
 
-在 **Suggested edits** 中切换 **Before edit** 和 **After edit**。图中改后的句子点出了秘鲁鳀鱼捕捞量和印尼作物产区的干旱状况，同时保留了 “If El Niño develops in 2027” 这一条件。点 **Accept** 采纳，或点 **Reject** 保留原句。编辑器显示 **Saved locally** 后，下次打开项目即可继续。定稿可从编辑器右上角的下载按钮导出。
+在 **Review suggestion** 里对照 **Before edit** 和 **After edit**。图中改后的句子点出了秘鲁鳀鱼捕捞量和印尼作物产区的干旱状况，同时保留了 “If El Niño develops in 2027” 这一条件。点 **Accept** 采纳，或点 **Reject** 保留原句。编辑器显示 **Saved locally** 后，下次打开项目即可继续。定稿可从编辑器右上角的下载按钮导出。
 
 ![英文编辑器中的示例稿，以及可对照和采纳的导语修改](docs/images/first-story/04-review.png)
 
 当前版本的界面、写作和修改均使用英文。旧版截图中可能仍有语言选择器。
 
+手动改稿后，点 **Editor** 旁的 **Save version** 保存版本。如果出现 **Refresh citations**，可以逐条核对引用更新。
+
 ## 数据、备份与隐私
 
 所有项目共用一份本地 SQLite 资料库，默认文件是 `~/Documents/Newsdesk/Newsdesk.newsdesk`。在「设置 → 系统 → 本地存储」可更改保存目录，在「备份历史」可备份或恢复整个资料库。备份位于同目录的 `Newsdesk Backups/` 文件夹。恢复前，应用会先保存当前资料库的快照。迁移到另一台 Mac 时，先停止 Newsdesk，再复制资料库和需要保留的备份。
+
+Research 在当前浏览器中按项目缓存已成功读取的正文，最长保留 7 天。每份资料库最多缓存 300 篇或 1600 万个字符，超出时先清理最早的记录。清除网站数据会清空缓存。已导入素材库的文章随资料库备份，临时缓存不包含在备份中。
 
 API 密钥保存在当前浏览器里，清除浏览器数据后可能需要重新填写。联网搜索会向搜索服务发送查询，读取文章时会访问原网站。运行远程模型任务时，所配置的服务会收到提示词以及当次所需的内容，例如所选素材、稿件上下文或文风样本。
 
