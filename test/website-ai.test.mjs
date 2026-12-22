@@ -251,3 +251,19 @@ test('independent research requests share site and concurrency limits and can ca
  await Promise.all(requests.slice(0,4));
  assert.equal(started.length,4);
 });
+
+test('hash-routed articles go to browser rendering without extracting the site shell',async()=>{
+ const url='https://example.com/community/#/post/42';
+ const reader=async()=>assert.fail('Hash routes require browser navigation');
+ const renderer=async request=>{
+  assert.equal(request.url,url);
+  assert.equal(request.native,true);
+  return {url,text};
+ };
+ const first=await checkResearchArticle({url,articleStage:'read',language:'en'},{reader});
+ assert.equal(first.needsRender,true);
+ const rendered=await checkResearchArticle({url,articleStage:'render',language:'en'},{reader,browserSlot:(_signal,work)=>work(renderer)});
+ assert.equal(rendered.text,text);
+ const assisted=await readWebsiteAssisted({url,language:'en'},{reader,renderer});
+ assert.equal(assisted.url,url);
+});

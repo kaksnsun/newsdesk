@@ -1,9 +1,9 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {diagnoseResearchModel,performResearch,searchQueries,rankedCandidates,searxURL} from '../research.mjs';
-import {canonicalResearchURL,researchOriginalURL,mergeResearchResults} from '../public/research-model.js';
+import {canonicalResearchURL,researchOriginalURL,mergeResearchResults,mentionsName,recommendNamedResult} from '../public/research-model.js';
 const endpoint=(base,path)=>new URL(path,base+'/');
 const response=data=>new Response(JSON.stringify(data),{headers:{'content-type':'application/json'}});
-test('the streaming query planner retries standard fields and settles on a finish event while the stream stays open', {timeout:2000},async()=>{
+test('the Tiiny Qwen planner retries standard fields and settles on a finish event while the stream stays open', {timeout:2000},async()=>{
  const requests=[];
  let cancelled=false;
  const report=await diagnoseResearchModel({
@@ -43,7 +43,7 @@ test('the diagnostic distinguishes an authentication failure from reasoning-only
 });
 test('supplement is a deduplicated union and replace touches only candidates',()=>{const previous=[{id:'old',url:'https://example.com/a?utm_source=one',score:90},{id:'keep',url:'https://example.com/keep',score:60}],incoming=[{id:'new',url:'https://example.com/a',score:95},{id:'b',url:'https://example.com/b',score:80}];assert.equal(mergeResearchResults(previous,incoming).length,3);assert.equal(mergeResearchResults(previous,incoming)[0].id,'old');assert.equal(mergeResearchResults(previous,incoming,'replace').length,2);assert.equal(previous.length,2);assert.equal(canonicalResearchURL('javascript:alert(1)'), '');});
 test('ranking accepts only real candidate ids and never model-invented URLs',()=>{const candidates=[{id:'1',url:'https://example.com/real',title:'Real',snippet:'Original snippet'}];const rows=rankedCandidates({items:[{id:'fake',url:'https://fake.com',score:100},{id:'1',url:'https://fake.com',score:89,summary:'Summary'},{id:'1',score:90}]},candidates,'batch');assert.equal(rows.length,1);assert.equal(rows[0].url,candidates[0].url);assert.equal(rows[0].batchId,'batch');});
-test('research performs only planning, parallel snippet searches, and ranking; never reads webpages',async()=>{const calls=[],phases=[];let models=0;const fetcher=async(url,options)=>{calls.push(String(url));if(String(url).includes('chat/completions')){models++;const body=JSON.parse(options.body);if(models===1){assert.match(body.messages[1].content,/previous/);return response({choices:[{message:{content:'{"queries":["query one","query two"]}'}}]});}return response({choices:[{message:{content:JSON.stringify({items:[{id:'1',score:93,recommended:true,summary:'Relevant material',reason:'Specific evidence'}]})}}]});}assert.match(String(url),/searx\.local/);return response({results:[{url:'https://example.com/report',title:'Report',content:'A useful search snippet.'}]});};const data=await performResearch({query:'Manufacturing AI cases',mode:'more',previous:[{title:'Old',url:'https://example.com/old'}],model:'local',baseURL:'http://model.local/v1',searchURL:'http://searx.local',language:'en'},{fetcher,endpoint,onProgress:p=>phases.push(p.phase)});assert.equal(models,2);assert.equal(calls.length,4);assert.deepEqual(phases,['planning','searching','ranking']);assert.equal(data.results.length,1);assert.ok(!calls.includes('https://example.com/report'));});
+test('research performs only planning, parallel snippet searches, and ranking; never reads webpages',async()=>{const calls=[],phases=[];let models=0;const fetcher=async(url,options)=>{calls.push(String(url));if(String(url).includes('chat/completions')){models++;const body=JSON.parse(options.body);if(models===1){assert.match(body.messages[1].content,/previous/);return response({choices:[{message:{content:'{"queries":["query one","query two"]}'}}]});}return response({choices:[{message:{content:JSON.stringify({items:[{id:'1',score:93,recommended:true,summary:'Relevant material',reason:'Specific evidence'}]})}}]});}assert.match(String(url),/searx\.local/);return response({results:[{url:'https://example.com/report',title:'Report',content:'A useful search snippet.'}]});};const data=await performResearch({query:'Manufacturing AI cases',mode:'more',previous:[{title:'Old',url:'https://example.com/old'}],model:'local',baseURL:'http://model.local/v1',searchURL:'http://searx.local',language:'en'},{fetcher,endpoint,onProgress:p=>phases.push(p.phase)});assert.equal(models,2);assert.equal(calls.length,4);assert.deepEqual(phases,['planning','searching','ranking','ranking']);assert.equal(data.results.length,1);assert.ok(!calls.includes('https://example.com/report'));});
 test('partial search failure keeps successes; complete failure differs from no results',async()=>{const fetcher=async url=>new URL(url).searchParams.get('q')==='bad'?new Response('Forbidden',{status:403}):response({results:[]});const data=await searchQueries('http://searx.local',['good','bad'],{fetcher});assert.equal(data.warnings.length,1);assert.deepEqual(data.results,[]);await assert.rejects(searchQueries('http://searx.local',['bad'],{fetcher}),/403/);assert.throws(()=>searxURL('file:///etc/passwd','x'),/HTTP/);});
 test('cancelled searches abort instead of committing an empty successful result',async()=>{const controller=new AbortController();controller.abort();await assert.rejects(searchQueries('http://searx.local',['q'],{signal:controller.signal,fetcher:async()=>{throw new DOMException('Stopped','AbortError')}}),{name:'AbortError'});});
 test('search limits concurrent queries to two',async()=>{let active=0,peak=0;await searchQueries('http://searx.local',['a','b','c','d'],{fetcher:async()=>{active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,5));active--;return response({results:[]});}});assert.equal(peak,2);});
@@ -270,7 +270,7 @@ test('empty rewritten searches retry the original wording and score the recovere
 });
 
 const engineGroups={
- default:['bing','reuters'],topic:['pubmed','crossref','europepmc','openalex'],
+ default:['bing','reuters'],topic:['pubmed','crossref','europepmc','openalex','arxiv','wikipedia'],
  standby:['duckduckgo','google','mojeek','brave.news','yahoo news']
 };
 async function routedRun({options={},plan,search}){
@@ -297,9 +297,9 @@ async function routedRun({options={},plan,search}){
  return {data,events,requests,ranked};
 }
 test('Research validates planner engines and skips standby with two independent sites despite an engine error',async()=>{
- const run=await routedRun({plan:{queries:['trial'],topicEngines:['not-loaded','pubmed','pubmed','crossref','europepmc','openalex']},
+ const run=await routedRun({plan:{queries:['trial'],topicEngines:['not-loaded','pubmed','pubmed','crossref','europepmc','openalex','arxiv','wikipedia']},
   search:()=>({results:[{url:'https://nih.gov/a'},{url:'https://nature.com/b'}],unresponsive_engines:[['bing','timeout']]})});
- assert.deepEqual(run.requests,[{query:'trial',engines:['bing','reuters','pubmed','crossref','europepmc']}]);
+ assert.deepEqual(run.requests,[{query:'trial',engines:['bing','reuters','pubmed','crossref','europepmc','openalex','arxiv']}]);
  assert.deepEqual(run.data.routes,run.events.filter(e=>e.route).map(e=>e.route));
  assert.equal(run.ranked.length,2);
 });
@@ -485,4 +485,127 @@ test('a full scoring timeout removes its candidates and records a failed ranking
  assert.equal(calls,4);assert.deepEqual(data.scoring,{scored:0,total:10,timedOut:10});
  assert.deepEqual(data.results,[]);assert.deepEqual(data.candidates,[]);
  assert.deepEqual(data.modelIssues,[{stage:'ranking',status:504}]);
+});
+
+test('publisher links retain navigation fragments and signed parameter order independently of deduplication',()=>{
+ const original='https://example.org/community/?z=2&a=1#/post/123';
+ const other='https://example.org/community/?z=2&a=1#/post/456';
+ const merged=mergeResearchResults([],[{url:original},{url:other}]);
+ assert.equal(merged.length,2);
+ assert.equal(merged[0].originalURL,original);
+ assert.notEqual(merged[0].url,merged[1].url);
+ assert.equal(canonicalResearchURL('https://www.tiinyverse.com/'),canonicalResearchURL('https://tiinyverse.com/'));
+ assert.equal(canonicalResearchURL('https://example.org/news#section'),'https://example.org/news');
+});
+
+test('named searches keep the original query and do not recommend a similarly named product',async()=>{
+ const calls=[],events=[];
+ const model=content=>response({choices:[{message:{content:JSON.stringify(content)}}]});
+ const data=await performResearch({query:'Tiiny Pocket',model:'local',baseURL:'http://model.local/v1',searchURL:'http://searx.local'},{endpoint,onProgress:event=>events.push(event),fetcher:async(url,options)=>{
+  if(String(url).includes('chat/completions')){
+   const system=JSON.parse(options.body).messages[0].content;
+   if(system.includes('Rewrite'))return model({language:'en',queries:['Pocket devices','Tiiny Pocket reviews']});
+   return model({items:[{id:'1',score:94,recommended:true},{id:'2',score:90,recommended:false},{id:'official-site',score:90,recommended:true}]});
+  }
+  calls.push(new URL(url).searchParams.get('q'));
+  return response({results:[{url:'https://example.org/host',title:'Tiiny Host launches'},{url:'https://example.org/pocket',title:'Tiiny Pocket review'}]});
+ }});
+ assert.ok(calls.includes('Tiiny Pocket'));
+ assert.ok(calls.includes('"Tiiny Pocket"'));
+ assert.ok(!calls.includes('Pocket devices'));
+ assert.ok(data.results.some(item=>item.title==='Tiiny Pocket review'));
+ assert.ok(data.candidates.some(item=>item.title==='Tiiny Host launches'));
+ assert.equal(events.filter(event=>event.rankingProgress).at(-1).rankingProgress.processed,3);
+});
+
+test('brand qualifiers apply to scored articles while unscored discovery still needs an exact name',()=>{
+ for(const qualifier of ['AI','Tech','Technologies','Robotics','quantum systems','航空研究院']){
+  const item={title:'Acme '+qualifier+' Pocket Lab',score:70};
+  assert.equal(mentionsName(item,'Acme Pocket'),false);
+  assert.equal(recommendNamedResult(item,'Acme Pocket'),true);
+  assert.equal(recommendNamedResult({...item,score:undefined},'Acme Pocket'),false);
+  assert.equal(recommendNamedResult(item,'Acme Pro Pocket'),false);
+ }
+});
+
+test('scored names allow two extra words total, in order and within one phrase',()=>{
+ const matches=(title,snippet)=>recommendNamedResult({title,snippet,score:88},'Acme Pocket Lab');
+ assert.ok(matches('Acme Robotics Pocket Mini Lab'));
+ assert.ok(matches('Release','An ACME Pocket Ultra Compact Lab is here'));
+ assert.ok(matches('Acme Host vs Acme Optical Pocket Lab'));
+ assert.ok(matches('Acme-Pocket-Lab'));
+ assert.ok(!matches('Acme Optical Systems Pocket Mini Lab'));
+ assert.ok(!matches('Acme Pocketbook Lab'));
+ assert.ok(!matches('Acme Lab Pocket'));
+ assert.ok(!matches('Acme Pocket','Lab'));
+ assert.ok(!matches('Acme Host. Pocket Lab announces new model'));
+ assert.ok(!matches('Acme. Pocket Lab announces new model'));
+ assert.ok(!matches('Acme Host vs Pocket Lab'));
+ assert.ok(!matches('Acme Host and Pocket Lab'));
+ assert.ok(!matches('Acme Host | Pocket Lab'));
+ assert.ok(!matches('Acme Host'));
+ assert.ok(!recommendNamedResult({title:'Acme Robotics Pocket Lab',score:69},'Acme Pocket Lab'));
+});
+
+test('named recommendations allow brand qualifiers in titles or original snippets only at 70 and above',async()=>{
+ const samples=[
+  ['Tiiny AI Pocket Lab: first look',93],
+  ['Product launch',92,'Testing the TIINY AI Pocket Lab at CES'],
+  ['Tiiny-AI-Pocket Lab',70],
+  ['Launch',83,'Introducing the Tiiny Advanced Computing Pocket Lab'],
+  ['Tiiny AI Pocket Lab below threshold',69],
+  ['Tiiny Host and a pocket computer',99],
+  ['Tiiny AI Pocketbook',96],
+  ['Tiiny AI Host',90,'Pocket Lab'],
+  ['Pocket Lab by Tiiny',89],
+  ['Tiiny Pocket',69],
+  ['Tiiny Host',98]
+ ];
+ const model=content=>response({choices:[{message:{content:JSON.stringify(content)}}]});
+ const data=await performResearch({query:'Tiiny Pocket',model:'local',baseURL:'http://model.local/v1',searchURL:'http://searx.local'},{endpoint,fetcher:async(url,options)=>{
+  if(!String(url).includes('chat/completions'))return response({results:samples.map(([title,,content],i)=>({title,content,url:'https://example.org/'+i}))});
+  const request=JSON.parse(JSON.parse(options.body).messages[1].content);
+  if(!request.candidates)return model({language:'en',queries:['Tiiny Pocket']});
+  return model({items:request.candidates.map(({id,url})=>({
+   id,score:samples[Number(new URL(url).pathname.slice(1))]?.[1]??80,recommended:true,summary:'Tiiny AI Pocket Lab'
+  }))});
+ }});
+ assert.deepEqual(data.results.filter(item=>!item.officialSite).map(item=>item.score),[93,92,83,70]);
+ assert.equal(data.candidates.length,7);
+});
+
+test('TiinyVerse search discovers and ranks public post links beyond the search index',async()=>{
+ const welcome='https://www.tiinyverse.com/posts/welcome-123';
+ const studio='https://www.tiinyverse.com/posts/studio-456';
+ const html=`<a href="/posts/welcome-123"><h2>Welcome to TiinyVerse</h2>
+  <div data-feed-preview><p>Learn how to join and browse the community.</p></div></a>
+  <a href="/posts/welcome-123"><h2>Duplicate</h2></a>
+  <a href="/posts/studio-456"><h2>Tiiny Studio</h2><p>A community project.</p></a>
+  <a href="https://example.org/posts/spoof"><h2>External post</h2></a>
+  <a href="/posts/hidden-789"><span>Image link</span></a>`;
+ const calls=[];
+ const run=(mode,excludeUrls=[])=>performResearch({query:'tiinyverse',searchURL:'http://searx.local',model:'local',baseURL:'http://model.local/v1',mode,excludeUrls},{
+  endpoint,
+  communityRequest:async url=>{
+   assert.equal(url.href,'https://www.tiinyverse.com/');
+   return {bytes:Buffer.from(html),contentType:'text/html; charset=utf-8'};
+  },
+  fetcher:async(url,options)=>{
+   if(!String(url).includes('chat/completions'))return response({results:[{url:welcome,title:'Welcome to TiinyVerse'},{url:'https://example.org/3d',title:'Thingiverse 3D printing'}]});
+   const body=JSON.parse(options.body);
+   const task=JSON.parse(body.messages.at(-1).content);
+   if(!task.candidates)return response({choices:[{message:{content:'{"queries":["TiinyVerse"],"language":"en"}'}}]});
+   calls.push(...task.candidates);
+   const items=task.candidates.map(item=>({id:item.id,score:item.communityPost?91:40,recommended:!!item.communityPost}));
+   return response({choices:[{message:{content:JSON.stringify({items})}}]});
+  }
+ });
+ const result=await run('replace');
+ assert.equal(result.stats.communityPosts,2);
+ assert.deepEqual(result.results.filter(item=>item.communityPost).map(item=>item.originalURL),[welcome,studio]);
+ assert.equal(calls.filter(item=>item.originalURL===welcome).length,1);
+ assert.ok(!calls.some(item=>item.title==='External post'||item.title==='Image link'));
+ assert.ok(calls.some(item=>item.snippet==='Learn how to join and browse the community.'));
+ const more=await run('more',[welcome]);
+ assert.ok([...more.results,...more.candidates].every(item=>item.url!==canonicalResearchURL(welcome)));
 });

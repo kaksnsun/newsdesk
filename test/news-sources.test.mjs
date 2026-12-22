@@ -54,6 +54,21 @@ test('a substantial English snippet can corroborate an English headline the heav
  }
 });
 
+test('imported NewsTrack editions recognize article links and reject other editions and formats',()=>{
+ const abc=newsSources.get('ABC News (US)');
+ const storyPath='/US/report/story?id=138783448';
+ assert.equal(newsResultSource(story,'https://abcnews.com'+storyPath,abc),'ABC News (US)');
+ assert.equal(newsResultSource(story,'https://abcnews.go.com'+storyPath,abc),'ABC News (US)');
+ assert.equal(newsResultSource(story,'https://www.abc.net.au/news/2026-12-22/report/107526772',abc),false);
+ const dw=newsSources.get('DW');
+ assert.equal(newsResultSource(story,'https://www.dw.com/en/report/a-80273290',dw),'DW');
+ assert.equal(newsResultSource(story,'https://www.dw.com/de/report/a-80273290',dw),false);
+ assert.equal(newsResultSource(story,'https://www.dw.com/en/report/live-80273290',dw),false);
+ const africanews=newsSources.get('Africanews');
+ assert.equal(newsResultSource(story,'https://www.africanews.com/2026/12/22/report/',africanews),'Africanews');
+ assert.equal(newsResultSource(story,'https://www.africanews.com/video/2026/12/22/report/',africanews),false);
+});
+
 test('an accessible English article needs more than a teaser or subscription message',()=>{
  const body=(story.content+' ').repeat(12).trim();
  const html=(meta,text=body)=>'<html lang="en"><head><script type="application/ld+json">'+
@@ -68,6 +83,11 @@ test('an accessible English article needs more than a teaser or subscription mes
  const straits='https://www.straitstimes.com/world/example-story';
  assert.throws(()=>extractWebsite(html({}),straits,{research:true}),{code:'access_blocked'});
  assert.equal(extractWebsite(html({isAccessibleForFree:true}),straits,{research:true}).text,body);
+ const wired='https://www.wired.com/story/example-story/';
+ assert.throws(()=>extractWebsite(html({}),wired,{research:true}),{code:'access_blocked'});
+ assert.equal(extractWebsite(html({isAccessibleForFree:true}),wired,{research:true}).text,body);
+ const vox='https://www.vox.com/policy/123456/example-story';
+ assert.throws(()=>extractWebsite(html({isAccessibleForFree:false}),vox,{research:true}),{code:'access_blocked'});
  assert.equal(incompleteNewsText('https://other.example/a',story.content),false);
 });
 
@@ -79,9 +99,9 @@ test('ordinary searches also check publisher URLs, including wrapped links, with
  assert.deepEqual(data.results.map(r=>[r.url,r.newsSource,r.sourceLanguage]),[[url,'AP','en'],['https://other.example/report',undefined,'es']]);
 });
 
-test('the three specialist slots share the existing search queue and use only configured domains and providers',async()=>{
+test('selected specialist and publisher searches share the queue and use configured domains and providers',async()=>{
  const requests=[],ranked=[],seenTopics=[];
- const sites=['AP','BBC News','WHO'].map(name=>newsSources.get(name).site);
+ const sites=['AP','The Guardian','WHO'].map(name=>newsSources.get(name).site);
  const input={query:'Quel avenir pour les marchés ?',mode:'replace',searchURL:'http://search.local',baseURL:'http://model.local/v1',model:'local',
   engineGroups:{default:['bing','reuters'],topic:[...newsSources.keys(),'pubmed'],standby:['google'],newsEngines:['bing news','yahoo news']}};
  const fetcher=async(address,options)=>{
@@ -93,14 +113,14 @@ test('the three specialist slots share the existing search queue and use only co
     answer={items:prompt.candidates.map(c=>({id:c.id,score:80,recommended:true}))};
    }else{
     seenTopics.push(...prompt.availableTopicEngines);
-    answer={queries:['marchés'],language:'fr',topicEngines:['ap','AP','unknown.org','BBC News','WHO','pubmed'],newsQuery:'markets site:bad.example'};
+    answer={queries:['marchés'],language:'fr',topicEngines:['ap','AP','unknown.org','The Guardian','WHO','pubmed'],newsQuery:'markets site:bad.example'};
    }
    return Response.json({choices:[{message:{content:JSON.stringify(answer)}}]});
   }
   const params=new URL(address).searchParams;
   requests.push(Object.fromEntries(params));
   const site=params.get('q').split(' site:')[1];
-  const destination=[url,'https://www.bbc.com/news/articles/id','https://www.who.int/news/item/press-release'][sites.indexOf(site)];
+  const destination=[url,'https://www.theguardian.com/business/2026/dec/22/central-bank-rates','https://www.who.int/news/item/press-release'][sites.indexOf(site)];
   return Response.json({results:site?[{...story,url:destination},{...story,url:destination+'-es',lang:'es'},{...story,url:'https://bad.example/other'}]
    :[{...story,url:'https://example.org/a'},{...story,url:'https://other.net/b'}]});
  };
@@ -108,10 +128,56 @@ test('the three specialist slots share the existing search queue and use only co
  assert.deepEqual(data.modelIssues,[]);
  assert.deepEqual(seenTopics,input.engineGroups.topic);
  assert.deepEqual(requests.map(r=>r.q),['marchés',...sites.map(site=>'markets site:'+site)]);
- assert.equal(requests[0].engines,'bing,reuters');
+ assert.equal(requests[0].engines,'bing,reuters,pubmed');
  assert.equal(requests[0].language,'fr');
  assert.ok(requests.slice(1).every(r=>r.language==='en-US'&&r.engines==='bing news,yahoo news'));
  assert.deepEqual(data.routes[0].siteQueries,requests.slice(1).map(r=>r.q));
  assert.equal(ranked.length,5);
- assert.deepEqual(data.results.filter(r=>r.newsSource).map(r=>r.newsSource),['AP','BBC News','WHO']);
+ assert.deepEqual(data.results.filter(r=>r.newsSource).map(r=>r.newsSource),['AP','The Guardian','WHO']);
+});
+
+test('fast research reserves a publisher slot and full research searches the entire configured catalog',async()=>{
+ const specialists=['pubmed','crossref','arxiv','wikipedia','github'];
+ const engineGroups={default:['bing','reuters'],topic:[...specialists,...newsSources.keys()],standby:['google'],newsEngines:['bing news','yahoo news']};
+ const input={query:'Energy markets',mode:'replace',searchURL:'http://search.local',engineGroups};
+ const endpoint=(base,path)=>new URL(path,base+'/');
+ async function run(coverage,plan){
+  const requests=[];
+  const rankedURLs=[];
+  const data=await performResearch({...input,coverage,...(plan?{model:'local',baseURL:'http://model.local/v1'}:{})},{endpoint,fetcher:async(address,options)=>{
+   if(String(address).includes('/chat/completions')){
+    const user=JSON.parse(JSON.parse(options.body).messages[1].content);
+    if(!user.candidates&&coverage==='full')assert.equal(user.availableTopicEngines,undefined);
+    if(user.candidates)rankedURLs.push(...user.candidates.map(row=>row.url));
+    const answer=user.candidates?{items:user.candidates.map(c=>({id:c.id,score:80,recommended:true}))}:plan;
+    return Response.json({choices:[{message:{content:JSON.stringify(answer)}}]});
+   }
+   const params=new URL(address).searchParams;
+   requests.push({q:params.get('q'),engines:params.get('engines')});
+   if(params.get('engines')===specialists.join(',')){
+    return Response.json({results:[{...story,url:'https://example.org/a?utm_source=duplicate'},...Array.from({length:25},(_,i)=>({...story,url:'https://journal.example/article/'+i}))]});
+   }
+   return Response.json({results:params.get('q').includes(' site:')?[]:[{...story,url:'https://example.org/a'},{...story,url:'https://other.net/b'}]});
+  }});
+  assert.equal(data.results.length+data.candidates.length,coverage==='full'?21:2);
+  if(coverage==='full'){
+   assert.deepEqual(data.routes.map(route=>route.kind),['news','specialist']);
+   assert.deepEqual(rankedURLs.slice(0,2),['https://example.org/a','https://other.net/b']);
+   assert.equal(rankedURLs.length,new Set(rankedURLs).size);
+  }
+  return requests;
+ }
+ const plan={queries:['energy'],language:'en',topicEngines:[...specialists,'WHO'],newsQuery:'energy markets'};
+ const fast=await run('fast',plan);
+ assert.deepEqual(fast.map(r=>r.engines),['bing,reuters,pubmed,crossref,arxiv,wikipedia','bing news,yahoo news']);
+ assert.equal(fast[1].q,'energy markets site:apnews.com');
+ const requested=await run('fast',{...plan,topicEngines:[...specialists,'The Guardian','AP']});
+ assert.equal(requested[1].q,'energy markets site:theguardian.com');
+ const noModel=await run('fast');
+ assert.equal(noModel[1].q,'Energy markets site:apnews.com');
+
+ const full=await run('full',plan);
+ assert.deepEqual(full[0],{q:'energy',engines:'bing,reuters'});
+ assert.deepEqual(full.slice(1,-1),[...newsSources.values()].map(source=>({q:'energy markets site:'+source.site,engines:'bing news,yahoo news'})));
+ assert.deepEqual(full.at(-1),{q:'energy',engines:specialists.join(',')});
 });

@@ -1,22 +1,23 @@
+import {researchBodyStore,researchBodyLifetime} from '../public/library-client.js';
 import {isChineseEngine,isChineseText,isExcludedResearchItem} from '../public/research-filter.js';
 import {getDomain} from 'tldts';
 import {words,resolveInterfaceLanguage,languageNames} from '../public/locales/index.js';
-import {canonicalResearchURL,researchOriginalURL,mergeResearchResults} from '../public/research-model.js';
+import {canonicalResearchURL,researchOriginalURL,researchResultURL,mergeResearchResults,restoreNamedRecommendations,writingSourceGaps} from '../public/research-model.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { markdownToText } from '../public/markdown.js';
-import {defaultWritingTitle,writingPresets,articleFields,makeWriting,migrateProject,selectedSources,sourcesForPrompt,locateAnnotation,splitGeneratedArticle,articleChanges,locateArticleChange,verifiedSourceCorrections} from '../public/writing-model.js';
+import {passageWordCount,defaultWritingTitle,writingPresets,articleFields,makeWriting,migrateProject,selectedSources,sourcesForPrompt,locateAnnotation,splitGeneratedArticle,articleCitationRanges,articleChanges,locateArticleChange,verifiedSourceCorrections} from '../public/writing-model.js';
 import {randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-function setup(output,storage=new Map()){
+function setup(output,storage=new Map(),articleCache=researchBodyStore(),openActive=true){
  if(!storage.has('newsroom-local'))storage.set('newsroom-local',JSON.stringify({model:'mock',article:'Original sentence.'}));
  const elements=new Map();
- function element(){return {value:'',hidden:false,dataset:{},textContent:'',children:[],classList:{add(){},remove(){},toggle(){}},addEventListener(){},setAttribute(){},append(...nodes){this.children.push(...nodes)},replaceChildren(...nodes){this.children=nodes},focus(){},click(){this.onclick?.()},showModal(){this.open=true},close(){this.open=false},setSelectionRange(){}}}
+ function element(){return {value:'',hidden:false,dataset:{},textContent:'',children:[],classList:{add(){},remove(){},toggle(){}},addEventListener(){},setAttribute(){},removeAttribute(){},append(...nodes){this.children.push(...nodes)},get firstChild(){return this.children[0]||null},insertBefore(node,reference){if(node===reference)return;this.children=this.children.filter(child=>child!==node);const at=this.children.indexOf(reference);this.children.splice(at<0?this.children.length:at,0,node)},replaceChildren(...nodes){this.children=nodes},focus(){},click(){this.onclick?.()},showModal(){this.open=true},close(){this.open=false},setSelectionRange(){},getBoundingClientRect(){return {top:0}},scrollTop:0}}
  const get=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id)};
- const context=vm.createContext({library:{state:JSON.parse(storage.get('newsroom-local')),phase:'saved',meta:{},queue(snapshot){storage.set('newsroom-local',JSON.stringify(snapshot()))}},document:{getElementById:get,querySelectorAll:()=>[],querySelector:()=>element(),createElement:element,createTextNode:text=>({textContent:text}),addEventListener(){},documentElement:{dataset:{},style:{setProperty(key,value){this[key]=value}}},body:{classList:{add(){},remove(){},toggle(){}}}},localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},crypto:{randomUUID},window:{scrollTo(){},addEventListener(){}},setTimeout:()=>0,clearTimeout(){},fetch:async()=>({ok:true,json:async()=>({choices:[{message:{content:output}}]})}),setInterval:()=>0,clearInterval(){},getDomain,AbortController,DOMException,URL,TextDecoder,words,resolveInterfaceLanguage,languageNames,defaultWritingTitle,writingPresets,markdownToText,articleFields,makeWriting,migrateProject,selectedSources,sourcesForPrompt,locateAnnotation,splitGeneratedArticle,articleChanges,locateArticleChange,verifiedSourceCorrections,canonicalResearchURL,researchOriginalURL,mergeResearchResults,isChineseEngine,isChineseText,isExcludedResearchItem,console});
+ const context=vm.createContext({researchBodyLifetime,library:{articleCache,state:JSON.parse(storage.get('newsroom-local')),phase:'saved',meta:{},queue(snapshot){storage.set('newsroom-local',JSON.stringify(snapshot()))}},document:{getElementById:get,querySelectorAll:()=>[],querySelector:()=>element(),createElement:element,createTextNode:text=>({textContent:text}),addEventListener(){},documentElement:{dataset:{},style:{setProperty(key,value){this[key]=value}}},body:{classList:{add(){},remove(){},toggle(){}}}},localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},crypto:{randomUUID},window:{scrollTo(){},addEventListener(){}},setTimeout:()=>0,clearTimeout(){},fetch:async()=>({ok:true,json:async()=>({choices:[{message:{content:output}}]})}),setInterval:()=>0,clearInterval(){},getDomain,AbortController,DOMException,URL,TextDecoder,words,resolveInterfaceLanguage,languageNames,passageWordCount,defaultWritingTitle,writingPresets,markdownToText,articleFields,makeWriting,migrateProject,selectedSources,sourcesForPrompt,locateAnnotation,splitGeneratedArticle,articleCitationRanges,articleChanges,locateArticleChange,verifiedSourceCorrections,canonicalResearchURL,researchOriginalURL,researchResultURL,mergeResearchResults,restoreNamedRecommendations,writingSourceGaps,isChineseEngine,isChineseText,isExcludedResearchItem,console});
  vm.runInContext(readFileSync(new URL('../public/app.js',import.meta.url),'utf8').replace(/^import .*;\n/gm,''),context);
- vm.runInContext('if(currentProject())openProject(activeProjectId)',context);
+ if(openActive)vm.runInContext('if(currentProject())openProject(activeProjectId)',context);
  return {get,run:code=>vm.runInContext(code,context),setFetch:fn=>context.fetch=fn};
 }
  test('suggestions cannot replace a draft edited while awaiting review',async()=>{const app=setup('New sentence.');await app.run("run('rewrite')");app.get('article').value='My newer draft.';app.get('accept').onclick();assert.equal(app.get('article').value,'My newer draft.');assert.match(app.get('status').textContent,/The article has changed/)});
@@ -40,7 +41,6 @@ test('new and copied articles stay in English across project and tab changes',()
 });
 
 test('API key survives app initialization, stays out of drafts and follows endpoint',()=>{const storage=new Map();const app=setup('',storage);app.get('apiKey').value='test-secret-not-real';app.run('persistAPIKey();save()');assert.ok(!storage.get('newsroom-local').includes('test-secret-not-real'));const restored=setup('',storage);assert.equal(restored.get('apiKey').value,'test-secret-not-real');restored.get('baseURL').value='http://other-model/v1';restored.run('restoreAPIKey()');assert.equal(restored.get('apiKey').value,'');restored.get('baseURL').value='http://127.0.0.1:1234/v1/';restored.run('restoreAPIKey()');assert.equal(restored.get('apiKey').value,'test-secret-not-real');restored.get('apiKey').value='';restored.run('persistAPIKey();save()');assert.equal(setup('',storage).get('apiKey').value,'')});
-test('Markdown toggle converts editor and pending suggestion together and remains undoable',async()=>{const app=setup('## 新标题\n\n**新正文**');app.get('markdownToggle').onclick();app.get('article').value='# 标题\n\n**正文**';await app.run("run('rewrite')");assert.match(app.get('result').value,/\*\*/);app.get('markdownToggle').onclick();assert.equal(app.get('article').value,'标题\n\n正文');assert.equal(app.get('result').value,'新标题\n\n新正文');app.get('accept').onclick();assert.equal(app.get('article').value,'新标题\n\n新正文');app.get('undo').onclick();assert.equal(app.get('article').value,'标题\n\n正文');app.get('undo').onclick();assert.match(app.get('article').value,/\*\*/)});
 test('plain-text mode normalizes Markdown returned by the model',async()=>{const app=setup('## Heading\n\n**Body**');await app.run("run('rewrite')");assert.equal(app.get('result').value,'Heading\n\nBody')});
 
 test('article tabs isolate drafts and briefs while sharing numbered sources',()=>{const app=setup('');app.run("addProjectSource('A','A text')");const first=app.run('currentWriting().id');app.get('brief').value='First angle';app.run('save()');app.run('createWriting()');assert.equal(app.get('article').value,'');assert.equal(app.get('brief').value,'');assert.equal(app.run('currentWriting().selectedSourceIds.length'),1);app.get('article').value='Second text';app.run(`switchWriting(${JSON.stringify(first)})`);assert.equal(app.get('article').value,'Original sentence.');assert.equal(app.get('brief').value,'First angle');app.run('switchWriting(currentProject().writings[1].id)');assert.equal(app.get('article').value,'Second text')});
@@ -48,8 +48,6 @@ test('background completion goes to its owning tab while another project is open
 test('selected source IDs limit the model payload and imported articles stay separate',async()=>{const app=setup('Result');app.run("addProjectSource('A','Keep this');addProjectSource('B','Exclude this');addProjectSource('Mine.md','# My draft','article',{fileType:'md'});currentWriting().selectedSourceIds=[currentProject().sources[0].id];refreshSelectedMaterials()");let payload;app.setFetch(async(url,options)=>{if(url.includes('generate'))payload=JSON.parse(options.body);return {ok:true,json:async()=>({choices:[{message:{content:'Result'}}]})}});await app.run("run('polish')");const input=JSON.parse(payload.messages[1].content);assert.match(input.sources,/Source #1: A/);assert.match(input.sources,/Keep this/);assert.ok(!input.sources.includes('Exclude this'));assert.equal(app.run('currentProject().sources.length'),2);assert.equal(app.run('currentProject().importedArticles.length'),1);assert.equal(app.run('filteredAssets().length'),2)});
 test('comment queue keeps independent suggestions and safely applies after another edit',async()=>{const app=setup('');app.get('article').value='First. Second.';app.run("save();currentWriting().annotations=[{id:'one',quote:'First.',start:0,end:6,snapshot:'First. Second.',instruction:'Improve first',status:'queued'},{id:'two',quote:'Second.',start:7,end:14,snapshot:'First. Second.',instruction:'Improve second',status:'queued'}]");app.setFetch(async(url,options)=>{const body=JSON.parse(options.body),target=JSON.parse(body.messages[1].content).targetText;return {ok:true,json:async()=>({choices:[{message:{content:target==='First.'?'First revised.':'Second revised.'}}]})}});await app.run('processAnnotations()');assert.equal(app.run('currentWriting().annotations[0].status'),'ready');assert.equal(app.run('currentWriting().annotations[1].status'),'ready');app.run("applyAnnotation('one');applyAnnotation('two')");assert.equal(app.get('article').value,'First revised. Second revised.');app.get('undo').onclick();assert.equal(app.get('article').value,'First revised. Second.')});
 test('empty exploration shows generated text directly without overwriting another tab',async()=>{const app=setup('# Generated');app.run("createWriting();addProjectSource('Notes','Facts')");await app.run("run('draft')");assert.equal(app.get('article').value,'Generated');assert.equal(app.get('documentArea').hidden,false);assert.equal(app.run('currentWriting().pending'),null);});
-test('Markdown off converts legacy article on load and on restores source formatting',()=>{const storage=new Map([['newsroom-local',JSON.stringify({model:'mock',article:'# Title\n\n**Body**',markdownMode:'off'})]]);const app=setup('',storage);assert.equal(app.get('article').value,'Title\n\nBody');app.get('markdownToggle').onclick();assert.equal(app.get('article').value,'# Title\n\n**Body**');app.get('markdownToggle').onclick();assert.equal(app.get('article').value,'Title\n\nBody')});
-test('Markdown round-trip preserves the scope of a pending passage suggestion',async()=>{const app=setup('**Changed**');app.get('markdownToggle').onclick();app.get('article').value='Intro. **Target**. End.';app.get('article').selectionStart=7;app.get('article').selectionEnd=17;app.run('rememberSelection()');await app.run("run('rewrite')");app.get('markdownToggle').onclick();app.get('markdownToggle').onclick();app.get('accept').onclick();assert.equal(app.get('article').value,'Intro. **Changed**. End.')});
 test('two article jobs may finish out of order without sharing output or controllers',async()=>{const app=setup('');const responses=[];app.setFetch(async()=>await new Promise(resolve=>responses.push(resolve)));const firstId=app.run('currentWriting().id');const first=app.run("run('polish')");app.run('createWriting()');app.get('brief').value='Write a second article';app.run('save()');const secondId=app.run('currentWriting().id');const second=app.run("run('draft')");responses[1]({ok:true,json:async()=>({choices:[{message:{content:'Second output'}}]})});await second;assert.equal(app.get('article').value,'Second output');responses[0]({ok:true,json:async()=>({choices:[{message:{content:'First output'}}]})});await first;assert.equal(app.get('article').value,'Second output');app.run(`switchWriting(${JSON.stringify(firstId)})`);assert.equal(app.get('result').value,'First output');assert.equal(app.run(`currentProject().writings.find(w=>w.id===${JSON.stringify(secondId)}).article`),'Second output')});
 test('finishing a review while browsing styles does not open its drawer over the page',async()=>{const app=setup('');let resolve;app.setFetch(async()=>await new Promise(r=>resolve=r));const task=app.run("run('polish')");app.run("navigate('styles')");resolve({ok:true,json:async()=>({choices:[{message:{content:'Better draft'}}]})});await task;assert.equal(app.get('reviewDrawer').hidden,true);assert.equal(app.run('currentWriting().pending.output'),'Better draft');});
 test('uploaded articles are available as a starting mode without joining source selection',async()=>{const app=setup('');app.get('articleFile').files=[{name:'Own.md',size:15,text:async()=> '# Uploaded\n\nBody'}];await app.get('articleFile').onchange();assert.equal(app.run('currentProject().sources.length'),0);assert.equal(app.run('currentProject().importedArticles.length'),1);assert.equal(app.run('currentProject().writings[0].article'),'Original sentence.');assert.equal(app.run('currentProject().writings.length'),2);app.run('createWriting();startFromImported(currentProject().importedArticles[0].id)');assert.equal(app.get('article').value,'# Uploaded\n\nBody');assert.equal(app.get('markdownMode').value,'on');assert.equal(app.get('documentArea').hidden,false);assert.equal(app.get('startImported').hidden,false)});
@@ -139,7 +137,7 @@ test('pasted style samples become TXT attachments and close their composer',()=>
 test('stream preview decodes incomplete JSON body without exposing its envelope',()=>{const app=setup('');assert.equal(app.run('partialOutputString(\'{"kind":"article","title":"News","body":"First\\\\nSecond\',"body")'),'First\nSecond');assert.equal(app.run('partialOutputString(\'{"body":"Keep\\\\\"quote\\\\\"\',"body")'),'Keep"quote"');});
 test('style generation reveals editable rules and switches actions only after completion',async()=>{const app=setup('');app.get('createStyle').onclick();app.run("styleReferenceAttachments=[{name:'sample.txt',text:'Writing sample'}];var finishStyle;request=async(path,extra,options)=>{options.onProgress({phase:'generating',text:'Use short '});return await new Promise(resolve=>finishStyle=resolve);}");const work=app.get('analyzeStyle').onclick();assert.equal(app.get('globalStyleRules').value,'');assert.equal(app.get('stylePromptDetails').hidden,true);assert.equal(app.get('saveGlobalStyle').disabled,true);app.run("finishStyle({choices:[{message:{content:'Use short sentences.'}}]})");await work;assert.equal(app.get('globalStyleRules').value,'Use short sentences.');assert.equal(app.get('stylePromptDetails').hidden,false);assert.equal(app.get('analyzeStyle').hidden,true);assert.equal(app.get('regenerateStyle').disabled,false);assert.equal(app.get('saveGlobalStyle').disabled,false);});
 
-test('article generation previews streamed text without replacing the existing draft',async()=>{const app=setup('');app.get('article').value='Original draft';app.get('brief').value='Rewrite this article';app.run('save()');app.run(`var finishArticle;request=async(path,extra,options)=>{options.onProgress({phase:'generating',text:'{"kind":"article","title":"New title","body":"Live paragraph'});return await new Promise(resolve=>finishArticle=resolve);}`);const work=app.run("run('auto')");await new Promise(resolve=>setImmediate(resolve));assert.equal(app.get('generationPreview').hidden,false);assert.equal(app.get('editorFields').hidden,true);assert.equal(app.get('generationPreviewBody').textContent,'Live paragraph');assert.equal(app.get('article').value,'Original draft');app.run(`finishArticle({choices:[{message:{content:JSON.stringify({kind:'article',title:'New title',body:'Live paragraph completed.'})}}]})`);await work;assert.equal(app.get('generationPreview').hidden,true);assert.equal(app.get('editorFields').hidden,false);assert.equal(app.get('article').value,'Original draft');assert.equal(app.run('currentWriting().pending.output'),'Live paragraph completed.');});
+test('article generation previews streamed text without replacing the existing draft',async()=>{const app=setup('');app.get('article').value='Original draft';app.get('brief').value='Rewrite this article';app.run('save()');app.run(`var finishArticle;request=async(path,extra,options)=>{options.onProgress({phase:'generating',text:'{"kind":"article","title":"New title","body":"Live paragraph'});return await new Promise(resolve=>finishArticle=resolve);}`);const work=app.run("run('auto')");await new Promise(resolve=>setImmediate(resolve));assert.equal(app.get('generationPreview').hidden,false);assert.equal(app.get('editorFields').hidden,false);assert.equal(app.get('generationPreviewBody').textContent,'Live paragraph');assert.equal(app.get('article').value,'Original draft');app.run(`finishArticle({choices:[{message:{content:JSON.stringify({kind:'article',title:'New title',body:'Live paragraph completed.'})}}]})`);await work;assert.equal(app.get('generationPreview').hidden,true);assert.equal(app.get('editorFields').hidden,false);assert.equal(app.get('article').value,'Original draft');assert.equal(app.run('currentWriting().pending.output'),'Live paragraph completed.');});
 
 test('saved styles separate browsing from editing and cancel restores saved content',()=>{const app=setup('');app.get('createStyle').onclick();app.get('globalStyleName').value='Saved voice';app.get('globalStyleRules').value='Facts first.';app.get('saveGlobalStyle').onclick();app.run("openStyleDetails(personalStyles.find(s=>s.name==='Saved voice').id)");assert.equal(app.get('styleReadView').hidden,false);assert.equal(app.get('styleEditView').hidden,true);assert.equal(app.get('styleReadPrompt').textContent,'Facts first.');app.get('editSavedStyle').onclick();assert.equal(app.get('styleEditView').hidden,false);app.get('globalStyleName').value='Unsaved';app.get('globalStyleRules').value='Unsaved prompt';app.get('cancelStyleEdit').onclick();assert.equal(app.get('styleReadName').textContent,'Saved voice');assert.equal(app.get('globalStyleRules').value,'Facts first.');assert.equal(app.get('styleEditView').hidden,true);});
 
@@ -239,10 +237,73 @@ test('the upload route opens the source library of the new project',async()=>{
 test('research snapshots keep prior rounds through Find more, failure and a new search',async()=>{const app=setup('');app.run("projectTab='research';researchContext={kind:'project',projectId:activeProjectId};researchStore().results=[{id:'old',url:'https://example.com/old',title:'Old material'}]");app.get('searchURL').value='http://search.local';app.get('researchQuery').value='Add inspections';const requests=[];const packet=data=>{let sent=false;return {ok:true,body:{getReader:()=>({read:async()=>sent?{done:true}:(sent=true,{done:false,value:new TextEncoder().encode(JSON.stringify(data)+'\n')})})}};};app.setFetch(async(url,options)=>{requests.push(JSON.parse(options.body));return packet({phase:'done',data:{results:[{id:'new',url:'https://example.com/new',title:'New material'}],batchId:'new'}})});await app.run("runResearch('more')");assert.equal(app.run('researchStore().rounds.flatMap(r=>r.results||[]).length'),2);assert.equal(requests[0].mode,'more');app.setFetch(async()=>packet({phase:'error',error:'Search unavailable'}));await app.run("runResearch('replace')");assert.equal(app.run('researchStore().rounds.flatMap(r=>r.results||[]).length'),2);app.setFetch(async()=>packet({phase:'done',data:{results:[{id:'replacement',url:'https://example.com/replacement',title:'Replacement'}],batchId:'replacement'}}));await app.run("runResearch('replace')");assert.equal(app.run('selectedResearchRound(researchStore()).results.length'),1);assert.equal(app.run('researchStore().rounds.length'),4);assert.equal(app.run('researchJobs.size'),0);});
 
 test('built-in search is default even when a previous external URL is saved',()=>{const app=setup('');app.get('searchURL').value='http://old-search.local';app.get('useExternalSearch').checked=false;assert.equal(app.run('researchSearchURL()'),'');app.get('useExternalSearch').checked=true;assert.equal(app.run('researchSearchURL()'),'http://old-search.local');});
+test('Research buttons send their coverage and record it with the search round',async()=>{
+ const app=setup('');
+ app.run("projectTab='research';researchContext={kind:'project',projectId:activeProjectId};researchStore().query='Claude model policy';renderResearch()");
+ const requests=[];
+ app.setFetch(async(url,options)=>{
+  assert.equal(url,'/api/research');
+  requests.push(JSON.parse(options.body));
+  return new Response(JSON.stringify({phase:'done',data:{results:[]}})+'\n');
+ });
+ assert.equal(app.get('researchFresh').textContent,'Fast search');
+ assert.equal(app.get('researchFull').textContent,'Full search');
+ assert.equal(app.get('researchFresh').hidden,false);
+ assert.equal(app.get('researchFull').hidden,false);
+ assert.equal(app.get('researchMore').hidden,true);
+ await app.get('researchFresh').onclick();
+ assert.equal(app.get('researchFresh').hidden,false);
+ assert.equal(app.get('researchFull').hidden,true);
+ assert.equal(app.get('researchMore').hidden,false);
+ app.run("researchStore().query='Claude research restrictions';renderResearch()");
+ assert.equal(app.get('researchFresh').hidden,false);
+ assert.equal(app.get('researchFull').hidden,false);
+ assert.equal(app.get('researchMore').hidden,true);
+ await app.get('researchFull').onclick();
+ assert.equal(app.get('researchFresh').hidden,true);
+ assert.equal(app.get('researchFull').hidden,false);
+ assert.equal(app.get('researchMore').hidden,false);
+ assert.deepEqual(requests.map(request=>[request.query,request.coverage]),[['Claude model policy','fast'],['Claude research restrictions','full']]);
+ assert.equal(app.run('researchStore().rounds.map(round=>round.coverage).join()'),'fast,full');
+ app.get('useExternalSearch').checked=true;
+ app.run('renderResearch()');
+ assert.equal(app.get('researchFull').hidden,true);
+ assert.equal(app.get('researchFresh').textContent,'Search again');
+});
+test('a manually opened search tab uses its own query and runs in place',async()=>{
+ const app=setup('');
+ app.run("projectTab='research';researchContext={kind:'project',projectId:activeProjectId};researchStore().query='Original query';renderResearch()");
+ assert.equal(app.get('researchRounds').hidden,true);
+ const requests=[];
+ app.setFetch(async(url,options)=>{
+  assert.equal(url,'/api/research');
+  requests.push(JSON.parse(options.body));
+  return new Response(JSON.stringify({phase:'done',data:{results:[]}})+'\n');
+ });
+ await app.get('researchFresh').onclick();
+ assert.equal(app.get('researchRounds').hidden,false);
+ const original=app.run('researchStore().selectedRoundId');
+ app.get('addResearchTab').onclick();
+ const newTab=app.run('researchStore().selectedRoundId');
+ assert.equal(app.get('researchQuery').value,'');
+ assert.equal(app.get('researchMore').hidden,true);
+ assert.equal(requests.length,1);
+ app.get('addResearchTab').onclick();
+ app.run(`selectResearchRound(${JSON.stringify(newTab)})`);
+ app.get('researchQuery').value='Independent question';
+ await app.get('researchFull').onclick();
+ assert.equal(app.run('researchStore().rounds.length'),3);
+ assert.equal(app.run('researchStore().selectedRoundId'),newTab);
+ assert.equal(app.run('selectedResearchRound(researchStore()).draft'),undefined);
+ assert.equal(app.get('researchMore').hidden,false);
+ assert.deepEqual(requests.map(request=>request.query),['Original query','Independent question']);
+ app.run(`selectResearchRound(${JSON.stringify(original)})`);
+ assert.equal(app.get('researchQuery').value,'Original query');
+});
 test('failed research import opens recovery without snippets and saves pasted body with provenance',async()=>{const app=setup('');app.run("projectTab='research';researchContext={kind:'project',projectId:activeProjectId};researchStore().results=[{url:'https://example.com/report',title:'Source title',summary:'Only a search summary'}]");app.setFetch(async()=>({ok:false,json:async()=>({error:'http_error',httpStatus:403,message:'HTTP 403',manualAllowed:true})}));await app.run('importResearchMaterial(researchContext,researchStore().results[0])');assert.equal(app.get('materialImportDialog').open,true);assert.equal(app.get('materialImportName').value,'Source title');assert.equal(app.get('materialImportText').value,'');assert.equal(app.get('materialOriginal').href,'https://example.com/report');app.get('materialImportText').value='A full article copied from the original website.';app.get('materialImportForm').onsubmit({preventDefault(){}});assert.equal(app.run('currentProject().sources[0].text'),'A full article copied from the original website.');assert.equal(app.run('currentProject().sources[0].url'),'https://example.com/report');assert.equal(app.run('currentProject().sources[0].extractionMethod'),'manual');assert.equal(app.get('materialImportDialog').open,false);});
 test('manual source completion retains its owning project after switching projects',()=>{const app=setup('');app.run("globalThis.original=activeProjectId;openMaterialImport({kind:'project',projectId:original},{url:'https://example.com/report',title:'Original source'},{message:'403'});createProject('Other project')");app.get('materialImportText').value='Copied original article';app.get('materialImportForm').onsubmit({preventDefault(){}});assert.equal(app.run('currentProject().sources.length'),0);assert.equal(app.run('projects.find(p=>p.id===original).sources[0].text'),'Copied original article');});
 test('recovery does not expose non-web URLs or blocked private destinations',()=>{const app=setup('');app.run("openMaterialImport({kind:'project',projectId:activeProjectId},{url:'javascript:alert(1)',title:'Bad'},{message:'Invalid'})");assert.notEqual(app.get('materialImportDialog').open,true);app.run("openMaterialImport({kind:'project',projectId:activeProjectId},{url:'http://127.0.0.1',title:'Private'},{manualAllowed:false})");assert.notEqual(app.get('materialImportDialog').open,true);});
-test('research cards show a labeled summary and a useful empty-snippet state',()=>{const app=setup('');app.run("projectTab='research';researchContext={kind:'project',projectId:activeProjectId};researchStore().results=[{url:'https://example.com/report',title:'Report',summary:'   ',snippet:'Actual search snippet',score:80},{url:'https://example.com/empty',title:'No snippet',score:70}];renderResearch()");const flatten=node=>[node.textContent,...(node.children||[]).map(flatten)].join(' ');const cards=app.get('researchResultList').children[0].children.at(-1).children;assert.match(flatten(cards[0]),/Summary/);assert.match(flatten(cards[0]),/Actual search snippet/);assert.match(flatten(cards[1]),/no usable snippet/);});
+test('research cards show a labeled summary and a useful empty-snippet state',()=>{const app=setup('');app.run("projectTab='research';researchContext={kind:'project',projectId:activeProjectId};researchStore().results=[{url:'https://example.com/report',title:'Report',summary:'   ',snippet:'Actual search snippet',score:80},{url:'https://example.com/empty',title:'No snippet',score:70}];renderResearch()");const flatten=node=>[node.textContent,...(node.children||[]).map(flatten)].join(' ');const cards=app.get('researchResultList').children.at(-1).children.at(-1).children;assert.match(flatten(cards[0]),/Summary/);assert.match(flatten(cards[0]),/Actual search snippet/);assert.match(flatten(cards[1]),/no usable snippet/);});
 
 
 test('research checks group accessible and failed materials without adding sources',async()=>{
@@ -263,12 +324,15 @@ test('research checks group accessible and failed materials without adding sourc
  const automaticCard=automatic.children.at(-1).children[0];
  const manualCard=manual.children.at(-1).children[0];
  assert.equal(automaticCard.children[0].children[0].textContent,'Readable article');
+ assert.deepEqual(automaticCard.children.at(-1).children.map(b=>b.textContent),[words.en.researchOriginal+' ↗',words.en.researchAdd]);
  assert.equal(manualCard.children[0].children[0].textContent,'Blocked article');
  assert.equal(app.run('currentProject().sources.length'),0);
  assert.notEqual(app.get('materialImportDialog').open,true);
- const [original,paste]=manualCard.children.at(-1).children;
- assert.equal(original.href,'https://example.com/blocked');
+ const [paste]=manualCard.children.at(-1).children;
+ assert.deepEqual(manualCard.children.at(-1).children.map(action=>action.textContent),['Go to paste']);
  paste.onclick();
+ assert.equal(app.get('materialOriginal').href,'https://example.com/blocked');
+ assert.equal(app.get('materialPasteHint').textContent,words.en.materialPasteHint);
  assert.equal(app.get('materialImportText').value,'');
  assert.equal(app.get('materialImportDialog').open,true);
 });
@@ -307,7 +371,7 @@ test('research activity checks the full round and filters by relevance',async()=
  app.get('researchUnscored').onclick();
  await app.run('researchCheckQueue');
  const [automatic,manual]=app.get('researchResultList').children;
- assert.equal(automatic.children[0].textContent,'Ready to import (1)');
+ assert.equal(automatic.children[0].children[0].textContent,'Ready to import (1)');
  assert.match(automatic.children[1].textContent,/Add to Source.*Source library/);
  assert.equal(manual.children[0].textContent,'Manual import (1)');
  assert.deepEqual(requests.filter(request=>request.url).map(request=>request.url),[
@@ -319,30 +383,30 @@ test('research activity checks the full round and filters by relevance',async()=
  assert.ok(followup.excludeUrls.includes('https://example.com/extra'));
 });
 
-test('Run opens an empty editor immediately and keeps failure details through reload and retry',async()=>{
+test('Writing failures stay in Conversation and remain available after reload',async()=>{
  const storage=new Map(),app=setup('',storage);
  app.run("createProject('Run status');globalThis.statusWriting=currentWriting().id");
  assert.equal(app.get('documentArea').hidden,true);
  app.get('brief').value='Draft a short report';
  app.run("var rejectRun;request=async()=>new Promise((_,reject)=>rejectRun=reject)");
  const work=app.run("run('draft')");
- assert.equal(app.get('documentArea').hidden,false);
+ assert.equal(app.get('documentArea').hidden,true);
  assert.equal(app.get('modelActivity').hidden,false);
  assert.match(app.get('modelActivityText').textContent,/Waiting for model/);
  assert.equal(app.get('cancelGeneration').hidden,false);
- assert.deepEqual(app.get('writingSteps').children.map(step=>step.dataset.state),['active','pending','pending']);
+ assert.equal(app.get('modelActivity').dataset.state,'running');
  app.run("rejectRun(Object.assign(new Error('HTTP 503 fixture provider unavailable'),{code:'HTTP 503'}))");
  await work;
- assert.equal(app.get('documentArea').hidden,false);
+ assert.equal(app.get('documentArea').hidden,true);
  assert.equal(app.get('modelActivity').dataset.state,'failed');
  assert.equal(app.get('editorTaskErrorCode').textContent,'HTTP 503');
  assert.match(app.get('editorTaskErrorDetail').textContent,/fixture provider unavailable/);
  assert.equal(app.get('cancelGeneration').hidden,true);
  const restored=setup('',storage);
- assert.equal(restored.get('documentArea').hidden,false);
+ assert.equal(restored.get('documentArea').hidden,true);
  assert.equal(restored.get('modelActivity').dataset.state,'failed');
  assert.equal(restored.get('editorTaskErrorCode').textContent,'HTTP 503');
- assert.deepEqual(restored.get('writingSteps').children.map(step=>step.dataset.state),['failed','pending','pending']);
+ assert.equal(restored.get('modelActivityText').textContent,'Failed');
  restored.run("request=async()=>({choices:[{message:{content:'{\"title\":\"Report\",\"body\":\"Generated body\"}'}}]})");
  await restored.run("run('draft')");
  assert.equal(restored.get('modelActivity').dataset.state,'completed');
@@ -350,7 +414,55 @@ test('Run opens an empty editor immediately and keeps failure details through re
  assert.equal(restored.get('article').value,'Generated body');
 });
 
-test('editor task progress stays with its owning article and cancellation is displayed in the editor',async()=>{
+test('Write & edit keeps the submitted prompt during and after generation',async()=>{
+ const storage=new Map(),app=setup('',storage);
+ app.get('showEditorPane').onclick();
+ const sent='Draft a short report.\nKeep the original attribution.';
+ app.get('brief').value=sent;
+ app.run(`var finishWriting, submitted;
+  request=async(path,payload)=>{
+   submitted=JSON.parse(payload.messages[1].content).brief;
+   return new Promise(resolve=>finishWriting=resolve);
+  };`);
+ const work=app.get('customRun').onclick();
+ assert.equal(app.run('submitted'),sent);
+ assert.equal(app.get('brief').value,sent);
+ assert.equal(app.get('cancelGeneration').hidden,false);
+ app.run(`finishWriting({choices:[{message:{content:'{"kind":"article","title":"Report","body":"A report."}'}}]})`);
+ await work;
+ assert.equal(app.get('brief').value,sent);
+ assert.equal(setup('',storage).get('brief').value,sent);
+});
+
+test('sending a chat message clears the composer immediately and retry keeps the next message',async()=>{
+ const storage=new Map(),app=setup('',storage);
+ app.get('showConversationPane').onclick();
+ const sent='What angles can I report?';
+ const next='What sourcing gaps remain?';
+ app.get('brief').value=sent;
+ app.run("var rejectReply;request=async()=>new Promise((_,reject)=>rejectReply=reject)");
+ const work=app.get('customRun').onclick();
+ assert.equal(app.get('brief').value,'');
+ assert.equal(app.get('writingLiveQuestion').textContent,sent);
+ app.get('brief').value=next;
+ app.run('save()');
+ app.run("rejectReply(new Error('HTTP 504'))");
+ await work;
+ assert.equal(app.get('brief').value,next);
+ const restored=setup('',storage);
+ assert.equal(restored.get('writingLiveQuestion').textContent,sent);
+ assert.equal(restored.get('brief').value,next);
+ restored.run(`var retried;request=async(path,payload)=>{
+  retried=JSON.parse(payload.messages[1].content).brief;
+  return {choices:[{message:{content:'{"kind":"message","body":"Start with the strongest source."}'}}]};
+ }`);
+ await restored.get('editorTaskRetry').onclick();
+ assert.equal(restored.run('retried'),sent);
+ assert.equal(restored.get('brief').value,next);
+ assert.equal(restored.run('currentWriting().conversation.at(-1).request'),sent);
+});
+
+test('Conversation progress and cancellation stay with the owning article',async()=>{
  const app=setup('');
  app.run("createProject('Task owner');globalThis.ownerArticle=currentWriting().id");
  app.get('brief').value='Draft';
@@ -362,20 +474,20 @@ test('editor task progress stays with its owning article and cancellation is dis
  assert.equal(app.get('modelActivity').hidden,true);
  assert.equal(app.get('modelActivityText').textContent,'');
  app.run('switchWriting(ownerArticle)');
- assert.equal(app.get('documentArea').hidden,false);
+ assert.equal(app.get('documentArea').hidden,true);
  assert.match(app.get('modelActivityText').textContent,/Thinking/);
  app.get('cancelGeneration').onclick();await work;
  assert.equal(app.get('modelActivity').dataset.state,'stopped');
- assert.deepEqual(app.get('writingSteps').children.map(step=>step.dataset.state),['done','stopped','pending']);
+ assert.equal(app.get('modelActivityText').textContent,'Stopped');
  assert.equal(app.get('editorTaskError').hidden,true);
- assert.equal(app.get('documentArea').hidden,false);
+ assert.equal(app.get('documentArea').hidden,true);
 });
 
-test('an interrupted persisted task opens the editor with a stopped state and failure codes redact credentials',async()=>{
+test('An interrupted task stays in Conversation and failure codes redact credentials',async()=>{
  const storage=new Map(),app=setup('',storage);
  app.run("createProject('Interrupted');currentWriting().editorOpened=true;currentWriting().taskStatus={phase:'thinkingModel',started:Date.now(),updatedAt:Date.now()};save()");
  const restored=setup('',storage);
- assert.equal(restored.get('documentArea').hidden,false);
+ assert.equal(restored.get('documentArea').hidden,true);
  assert.equal(restored.get('modelActivity').dataset.state,'stopped');
  assert.match(restored.get('modelActivityText').textContent,/interrupted/);
  restored.get('apiKey').value='fixture-private-key';
@@ -491,11 +603,12 @@ test('an invalid model address produces an actionable error without starting gen
  assert.equal(app.get('article').value,'Original sentence.');
 });
 
-test('the Run button surfaces missing input and distinguishes a local service outage',async()=>{
+test('Send surfaces missing input and distinguishes a local service outage',async()=>{
  const app=setup('');
  app.run("createProject('Writing recovery')");
+ app.get('chooseChatOnly').onclick();
  await app.get('customRun').onclick();
- assert.equal(app.get('documentArea').hidden,false);
+ assert.equal(app.get('documentArea').hidden,true);
  assert.equal(app.get('editorTaskErrorCode').textContent,'INPUT_REQUIRED');
  app.get('brief').value='Write a short report.';
  app.run("fetch=async()=>{throw new TypeError('Failed to fetch')}");
@@ -546,20 +659,106 @@ test('Research import distinguishes two articles on one site and remembers a ver
  restored.run(openResults+'renderResearch()');
  const cards=restored.get('researchResultList').children[0].children.at(-1).children;
  assert.equal(cards.length,3);
- assert.ok(cards.every(card=>card.children.at(-1).children[1].disabled));
+ assert.ok(cards.every(card=>card.children.at(-1).children.at(-1).disabled));
+ assert.ok(cards.every(card=>card.children.at(-1).children.every(button=>button.textContent!=='Copy link')));
+});
+
+test('Home remembers visits without edits and preserves the separate Projects sort order',()=>{
+ const storage=new Map(),app=setup('',storage);
+ app.run(`let clock=Date.now()+1000;Date.now=()=>++clock;
+  createProject('Earlier');createProject('Later');createProject('Latest');navigate('home')`);
+ const home=page=>page.get('homeProjects').children.map(row=>row.children[1].children[0].textContent);
+ const before=app.run("projects.find(p=>p.name==='Earlier').updatedAt");
+ assert.deepEqual(home(app),['Latest','Later','Earlier']);
+ app.get('homeProjects').children[2].onclick();
+ app.run("navigate('home')");
+ assert.deepEqual(home(app),['Earlier','Latest','Later']);
+ assert.equal(app.run('currentProject().updatedAt'),before);
+ assert.equal(app.get('projectList').children[0].children[0].children[1].children[0].textContent,'Latest');
+ const restored=setup('',storage,undefined,false);
+ assert.deepEqual(home(restored),['Earlier','Latest','Later']);
+ restored.run("projects.find(p=>p.name==='Earlier').deletedAt=1;refreshShell()");
+ assert.ok(!home(restored).includes('Earlier'));
+});
+
+test('checked articles are immediately importable after a reload and expire seven days from retrieval',async()=>{
+ const storage=new Map(),disk=new Map();
+ function reload(time){
+  const cache=researchBodyStore([...disk.values()],(key,body,removed)=>{
+   for(const id of removed)disk.delete(id);
+   if(body)disk.set(key,{key,body:structuredClone(body),checkedAt:body.checkedAt});
+  });
+  const app=setup('',storage,cache);
+  app.run("Date.now=()=>"+time+";projectTab='research';researchContext={projectId:activeProjectId}");
+  return app;
+ }
+ const now=1700000000000,first=reload(now);
+ first.run(`researchStore().results=[{title:'First',url:'https://one.org/a'},{title:'Second',url:'https://two.org/b'}];renderResearch()`);
+ first.setFetch(async(_url,{body})=>{
+  const {url}=JSON.parse(body);
+  return {ok:true,json:async()=>({url,text:'Cached reporting '+url,title:'Article',siteName:'Publisher',extractionMethod:'readability'})};
+ });
+ await first.run('checkSelectedResearch(researchContext)');
+ assert.equal(disk.size,2);
+ assert.ok(!storage.get('newsroom-local').includes('Cached reporting'));
+ const beforeImport=new Map(storage);
+ const next=reload(now+7*86400000-1);
+ let calls=0;
+ next.setFetch(()=>{calls++;throw Error('Unexpected network request')});
+ await next.run('renderResearch();checkSelectedResearch(researchContext)');
+ const bulk=()=>next.get('researchResultList').children[0].children[0].children[1];
+ assert.equal(bulk().textContent,'Add all (2)');
+ assert.equal(bulk().disabled,false);
+ await next.run('importResearchMaterial(researchContext,selectedResearchRound(researchStore()).results[0])');
+ assert.equal(bulk().textContent,'Add all (1)');
+ bulk().onclick();
+ assert.equal(calls,0);
+ assert.equal(next.run('currentProject().sources.length'),2);
+ assert.equal(next.run('currentProject().sources[1].text'),'Cached reporting https://two.org/b');
+ assert.equal(next.run('currentProject().sources[1].retrievedAt'),now);
+ assert.equal(next.run('currentProject().sources[1].siteName'),'Publisher');
+ storage.set('newsroom-local',beforeImport.get('newsroom-local'));
+ const expired=reload(now+7*86400000);
+ expired.setFetch(async(_url,{body})=>{
+  calls++;
+  return {ok:true,json:async()=>({url:JSON.parse(body).url,text:'New body'})};
+ });
+ await expired.run('checkSelectedResearch(researchContext)');
+ assert.equal(calls,2);
+ assert.ok([...disk.values()].every(row=>row.body.text==='New body'));
+});
+
+test('reusing a URL is scoped to a project and does not save unsuccessful checks',async()=>{
+ const cache=researchBodyStore(),app=setup('',new Map(),cache);
+ let calls=0;
+ app.setFetch(async(_url,{body})=>{
+  calls++;
+  const {url}=JSON.parse(body);
+  return url.includes('failed')?{ok:false,json:async()=>({error:'timeout'})}:{ok:true,json:async()=>({url,text:'Article body'})};
+ });
+ const run=()=>app.run(`projectTab='research';researchContext={projectId:activeProjectId};
+  researchStore().rounds=[{id:'test',results:[{url:'https://site.org/ok'},{url:'https://other.org/failed'}],candidates:[]}];
+  checkSelectedResearch(researchContext)`);
+ await run();
+ assert.equal(calls,2);
+ await run();
+ assert.equal(calls,3);
+ app.run("createProject('Other')");
+ await run();
+ assert.equal(calls,5);
 });
 
 test('a saved ready flag is rechecked before offering to add the article',async()=>{
  const app=setup('');
  app.run("projectTab='research';researchContext={kind:'project',projectId:activeProjectId};researchStore().results=[{title:'Report',url:'https://example.com/report',bodyStatus:'ready'}];renderResearch()");
- const group=()=>app.get('researchResultList').children[0];
+ const group=()=>app.get('researchResultList').children.at(-1);
  const action=()=>group().children.at(-1).children[0].children.at(-1).children.at(-1);
  assert.equal(group().children[0].textContent,'Pending article check (1)');
- assert.equal(action().onclick,undefined);
+ assert.equal(action().textContent,'Check article');
  app.setFetch(async()=>({ok:false,json:async()=>({error:'access_blocked',manualAllowed:true})}));
  await app.run('checkSelectedResearch(researchContext);researchCheckQueue');
  assert.equal(group().children[0].textContent,'Manual import (1)');
- assert.equal(action().textContent,'Paste article text…');
+ assert.equal(action().textContent,'Go to paste');
  action().onclick();
  assert.equal(app.get('materialImportDialog').open,true);
  assert.equal(app.get('materialImportSave').disabled,true);
@@ -580,8 +779,8 @@ test('saved nonpublic-address errors get one new check and eligible articles reg
  await app.run('checkSelectedResearch(researchContext);researchCheckQueue');
  assert.equal(requests,2);
  const [ready,manual]=app.get('researchResultList').children;
- assert.equal(ready.children.at(-1).children[0].children.at(-1).children[1].textContent,'Add to Source');
- assert.equal(manual.children.at(-1).children[0].children.at(-1).children.length,1);
+ assert.equal(ready.children.at(-1).children[0].children.at(-1).children.at(-1).textContent,'Add to Source');
+ assert.equal(manual.children.at(-1).children[0].children.at(-1).children.length,0);
 });
 
 test('the interface and writing stay in English for legacy preferences without changing article content',()=>{
@@ -620,7 +819,7 @@ test('legacy drafts use English prompts and placeholders even when the brief req
   const project={id:'p',name:'Project',outputLanguage:code,activeWritingId:'w',writings:[writing]};
   const storage=new Map([['newsroom-local',JSON.stringify({model:'mock',activeProjectId:'p',projects:[project]})]]);
   const app=setup('',storage);
-  assert.equal(app.get('brief').placeholder,words.en.continueBriefHint);
+  assert.equal(app.get('brief').placeholder,words.en.writingEditInput);
   assert.equal(app.get('brief').value,writing.brief);
   assert.equal(app.get('title').value,writing.title);
   assert.equal(app.get('article').value,writing.article);
@@ -711,8 +910,8 @@ test('Research limits checks to three sites, releases read slots and keeps manua
  const manual=app.get('researchResultList').children.at(-1);
  const card=manual.children.at(-1).children[0];
  const actions=card.children.at(-1).children;
- assert.deepEqual(actions.map(button=>button.textContent),[words.en.researchOriginal+' ↗',words.en.researchPasteBody]);
- actions[1].onclick();
+ assert.deepEqual(actions.map(button=>button.textContent),[words.en.researchPasteBody]);
+ actions.at(-1).onclick();
  assert.equal(app.get('materialImportDialog').open,true);
  assert.equal(log.filter(([host,stage])=>host===hosts[0]&&stage==='render').length,1);
 });
@@ -751,7 +950,50 @@ test('Research expires a render waiting in the client and keeps unstarted articl
  assert.equal(app.run('pendingResearchRenders.size'),0);
 });
 
-test('browsing lower relevance leaves checks idle until requested; progress covers both groups',async()=>{
+test('Add all stays disabled until every requested group finishes, including hidden publisher checks',async()=>{
+ const app=setup(''),requests=new Map();
+ app.run(`projectTab='research';researchContext={projectId:activeProjectId};
+  researchStore().results=[
+   {title:'First',url:'https://one.org/story'},
+   {title:'Publisher',url:'https://two.org/story',newsSource:'AP'}];
+  researchStore().candidates=[{title:'Other',url:'https://three.org/story',score:50}];renderResearch()`);
+ app.setFetch((_url,{body})=>new Promise(resolve=>{
+  const {url}=JSON.parse(body);
+  requests.set(new URL(url).hostname,data=>resolve({ok:!data.error,json:async()=>({url,...data})}));
+ }));
+ const action=()=>app.get('researchResultList').children[0].children[0].children[1];
+ const disabled=count=>{
+  const wait=action(),button=wait.children[0];
+  assert.equal(wait.dataset.hint,'Available when all article checks are complete.');
+  assert.equal(button.title,wait.dataset.hint);
+  assert.equal(button.disabled,true);
+  assert.equal(button.textContent,'Add all ('+count+')');
+  button.onclick();
+  assert.equal(app.run('currentProject().sources.length'),0);
+ };
+ const idle=app.run('checkSelectedResearch(researchContext)');
+ disabled(0);
+ requests.get('one.org')({text:'First article body'});
+ await new Promise(resolve=>setImmediate(resolve));
+ disabled(1);
+ requests.get('two.org')({error:'access_blocked'});
+ await idle;
+ assert.equal(requests.has('three.org'),false);
+ assert.equal(action().disabled,false);
+ assert.equal(action().textContent,'Add all (1)');
+ app.get('researchCandidatesLabel').onclick();
+ disabled(0);
+ app.get('researchHigh').onclick();
+ disabled(1);
+ requests.get('three.org')({error:'access_blocked',manualAllowed:true});
+ await app.run('researchCheckQueue');
+ assert.equal(action().disabled,false);
+ assert.ok(!action().title);
+ action().onclick();
+ assert.equal(app.run('currentProject().sources.length'),1);
+});
+
+test('opening lower relevance checks its articles and preserves progress for both groups',async()=>{
  const app=setup(''),requests=[];
  app.run(`projectTab='research';researchContext={projectId:activeProjectId};
   researchStore().results=[{title:'Recommended',url:'https://one.org/story'}];
@@ -762,16 +1004,55 @@ test('browsing lower relevance leaves checks idle until requested; progress cove
   return {ok:true,json:async()=>({url,text:'Body'})};
  });
  await app.run('checkSelectedResearch(researchContext)');
+ assert.deepEqual(requests,['https://one.org/story']);
+ assert.equal(app.get('researchSteps').children[4].children[3].textContent,'Recommended 1/1');
+ app.get('researchCandidatesLabel').onclick();
+ app.get('researchHigh').onclick();
  app.get('researchCandidatesLabel').onclick();
  await app.run('researchCheckQueue');
- assert.deepEqual(requests,['https://one.org/story']);
- assert.equal(app.get('researchCheckLower').hidden,false);
- app.get('researchCheckLower').onclick();
- await app.run('researchCheckQueue');
  app.get('researchHigh').onclick();
+ await app.run('researchCheckQueue');
  assert.deepEqual(requests,['https://one.org/story','https://two.org/story']);
- assert.equal(app.get('researchCheckLower').hidden,true);
  assert.equal(app.get('researchSteps').children[4].children[3].textContent,'Recommended 1/1\nLower relevance 1/1');
+});
+
+test('reopening a saved product search promotes qualified variants without losing their check state',()=>{
+ const storage=new Map(),app=setup('',storage);
+ app.run(`currentProject().research={rounds:[{id:'saved',query:'Tiiny Pocket',completedAt:1,
+  results:[{title:'Tiiny Pocket',score:82}],candidates:[
+   {title:'Tiiny Host',score:99},{title:'Tiiny Advanced Computing Pocket Lab',score:93,bodyStatus:'manual',recommended:false},
+   {title:'Tiiny AI Pocket Lab',score:69},{title:'Tiiny AI Pocket Lab'}]}]};save()`);
+ for(let i=0;i<2;i++){
+  const restored=setup('',storage);
+  const round=restored.run('currentProject().research.rounds[0]');
+  assert.equal(round.results.map(item=>item.score).join(','),'93,82');
+  assert.equal(round.results[0].bodyStatus,'manual');
+  assert.equal(round.results[0].recommended,true);
+  assert.equal(round.candidates.length,3);
+  assert.equal(round.count,2);
+ }
+});
+
+test('restored Research rounds ignore previously opened groups and wait for a fresh selection even without recommendations',async()=>{
+ const app=setup(''),requests=[];
+ app.run(`projectTab='research';researchContext={projectId:activeProjectId};
+  researchStore().rounds=[{id:'old',completedAt:1,steps:{checking:'done'},filter:1,openedCheckGroups:[1,2],
+   results:[],candidates:[{title:'Other',url:'https://two.org/story',score:55},{title:'Unscored',url:'https://three.org/story'}]}]`);
+ app.setFetch(async(_url,options)=>{
+  const {url}=JSON.parse(options.body);
+  requests.push(url);
+  return {ok:true,json:async()=>({url,text:'Body'})};
+ });
+ app.run("selectResearchRound('old')");
+ await app.run('researchCheckQueue');
+ assert.deepEqual(requests,[]);
+ assert.equal(app.get('researchResultList').children[0].textContent,words.en.researchNoRecommendations);
+ app.get('researchCandidatesLabel').onclick();
+ await app.run('researchCheckQueue');
+ assert.deepEqual(requests,['https://two.org/story']);
+ app.get('researchUnscored').onclick();
+ await app.run('researchCheckQueue');
+ assert.deepEqual(requests,['https://two.org/story','https://three.org/story']);
 });
 
 test('publication times use the device timezone while timezone-free publication dates keep their day',()=>{
@@ -797,10 +1078,11 @@ test('older Research rounds skip unresolved links, recover original destinations
  await app.run('checkSelectedResearch(researchContext)');
  assert.deepEqual(urls,['https://publisher.org/story']);
  const cards=app.get('researchResultList').children.at(-1).children.at(-1).children;
- assert.deepEqual(cards[0].children.at(-1).children.map(b=>b.textContent),[words.en.researchPasteBody]);
- cards[0].children.at(-1).children[0].onclick();
+ assert.deepEqual(cards[0].children.at(-1).children.map(b=>b.textContent),[words.en.researchFindOriginal+' ↗',words.en.researchPasteBody]);
+ cards[0].children.at(-1).children.at(-1).onclick();
  assert.equal(app.get('materialRetry').hidden,true);
  assert.equal(app.get('materialOriginal').hidden,true);
+ assert.equal(app.get('materialPasteHint').textContent,words.en.materialPasteHintNoLink);
  assert.equal(app.get('materialImportText').value,'My notes');
  app.get('materialImportForm').onsubmit({preventDefault(){}});
  assert.equal(app.run('currentProject().sources.at(-1).researchURL'),'https://go/story');
@@ -832,28 +1114,25 @@ test('an all-timeout round displays the recovery action and restarts the origina
  assert.equal(app.get('researchWarning').hidden,true);
 });
 
-test('identical writing replies can be deleted individually and stay deleted across reloads',()=>{
+test('Chat only shows saved messages without per-message deletion controls',()=>{
  const storage=new Map();
  const app=setup('',storage);
- app.run("currentWriting().conversation=[{request:'Write',reply:'Add sources'},{request:'Write',reply:'Add sources'}];save()");
+ app.run("currentWriting().workspaceMode='chat';currentWriting().conversation=[{request:'Write',reply:'Add sources'},{request:'Write',reply:'Add sources'}];save()");
  const firstId=app.run('currentWriting().id');
  app.run("createWriting({conversation:[{request:'Other',reply:'Keep this reply'}]})");
  const secondId=app.run('currentWriting().id');
  app.run('switchWriting('+JSON.stringify(firstId)+')');
  const list=app.get('writingConversation');
  assert.equal(list.children.length,2);
- list.children[1].children.find(child=>child.dataset.icon==='x').click();
- assert.equal(list.children.length,1);
+ for(const turn of list.children){
+  assert.equal(turn.children.length,2);
+  assert.equal(turn.children[1].textContent,'Add sources');
+ }
  const reopened=setup('',storage);
- const remaining=reopened.get('writingConversation');
- assert.equal(remaining.children.length,1);
- remaining.children[0].children.find(child=>child.dataset.icon==='x').click();
- assert.equal(remaining.hidden,true);
- const final=setup('',storage);
- assert.equal(final.get('writingConversation').hidden,true);
- assert.equal(final.get('article').value,'Original sentence.');
- final.run('switchWriting('+JSON.stringify(secondId)+')');
- assert.equal(final.run('currentWriting().conversation[0].reply'),'Keep this reply');
+ assert.equal(reopened.get('writingConversation').children.length,2);
+ assert.equal(reopened.get('article').value,'Original sentence.');
+ reopened.run('switchWriting('+JSON.stringify(secondId)+')');
+ assert.equal(reopened.get('writingConversation').children[0].children[1].textContent,'Keep this reply');
 });
 
 test('Research hides excluded history and removes Chinese pages discovered during article checks',async()=>{
@@ -914,20 +1193,20 @@ test('only show verified publisher cards after successful extraction, retaining 
  await app.run('checkSelectedResearch(researchContext)');
  assert.equal(app.run("roundItems(selectedResearchRound(researchStore())).map(x=>x.title).join(',')"),'Public article,Other article');
  assert.equal(app.get('researchResultList').children.length,2);
- assert.equal(app.get('researchResultList').children[0].children[0].textContent,words.en.researchAutoGroup+' (1)');
+ assert.equal(app.get('researchResultList').children[0].children[0].children[0].textContent,words.en.researchAutoGroup+' (1)');
  assert.equal(app.get('researchResultList').children[1].children[0].textContent,words.en.researchManualGroup+' (1)');
  assert.equal(app.run("const timedOut={newsSource:'AP'};markResearchTimeout(timedOut);visibleResearchItem(timedOut)"),false);
 });
 
-test('writing plan and coverage stages keep the three generation steps and stay with their article',()=>{
+test('writing status shows planning and coverage and keeps the expanded plan',()=>{
  const app=setup('');
  app.run(`const owner=currentWriting().id;
   const job={phase:'waitingModel',task:'draft',started:Date.now(),writingStage:'planning'};
   writingJobs.set(owner,job);renderEditorTaskStatus()`);
  assert.equal(app.get('modelActivityText').textContent,'Reading your brief');
- assert.deepEqual(app.get('writingSteps').children.map(step=>step.dataset.state),['active','pending','pending']);
+ assert.equal(app.get('modelActivity').dataset.state,'running');
  assert.equal(app.get('editorBriefReview').hidden,true);
- app.run(`job.phase='generatingModel';job.didThink=true;delete job.writingStage;
+ app.run(`job.phase='generatingModel';delete job.writingStage;
   job.briefReview={stage:'planned',summary:'Compare two regions.',items:[{requirement:'Farm incomes'},{requirement:'Food prices'}]};
   renderEditorTaskStatus()`);
  const panel=app.get('editorBriefReview'),list=app.get('editorBriefList');
@@ -935,17 +1214,20 @@ test('writing plan and coverage stages keep the three generation steps and stay 
  assert.equal(app.get('editorBriefTitle').textContent,'Writing plan');
  assert.equal(app.get('editorBriefCount').textContent,'2 requirements');
  assert.equal(app.get('editorBriefScope').hidden,true);
- assert.equal(list.children[0].children[0].children[0].textContent,'Farm incomes');
+ assert.equal(list.children[0].children[0].textContent,'1');
+ assert.equal(list.children[0].children[1].children[0].children[0].textContent,'Farm incomes');
  const first=list.children[0];
  panel.open=true;
  app.run("job.writingStage='checking';renderEditorTaskStatus()");
  assert.equal(app.get('modelActivityText').textContent,'Checking the draft against your brief');
- assert.deepEqual(app.get('writingSteps').children.map(step=>step.dataset.state),['done','done','active']);
+ assert.equal(app.get('modelActivity').dataset.state,'running');
  assert.equal(list.children[0],first);
  assert.equal(panel.open,true);
- app.run("job.phase='completedModel';job.decision='answered';renderEditorTaskStatus()");
+ app.run("job.phase='completedModel';job.decision='answered';job.ended=job.started+160000;job.characters=6216;currentWriting().workspaceMode='chat';renderEditorTaskStatus()");
  assert.equal(panel.hidden,true);
  assert.equal(panel.open,false);
+ assert.equal(app.get('modelActivityText').textContent,'Reply ready');
+ assert.equal(app.get('editorTaskTiming').textContent,'160s');
 });
 
 test('brief coverage shows gaps, notes and literal draft quotes, then restores only on the original article',()=>{
@@ -964,7 +1246,8 @@ test('brief coverage shows gaps, notes and literal draft quotes, then restores o
  assert.equal(restored.get('editorBriefSummary').textContent,review.summary);
  assert.match(restored.get('editorBriefScope').textContent,/last generated draft.*Later edits/);
  const rows=restored.get('editorBriefList').children;
- assert.deepEqual(Array.from(rows,row=>row.children[0].textContent),['Covered','Partial','Missing','Insufficient sources','Unchecked']);
+ assert.deepEqual(Array.from(rows,row=>row.children[0].textContent),['✓','2','3','4','5']);
+ assert.deepEqual(Array.from(rows,row=>row.children[1].children[0].children[1].textContent),['Covered','Partial','Missing','Insufficient sources','Unchecked']);
  assert.equal(rows[0].children[1].children[1].textContent,review.items[0].quote);
  assert.equal(rows[1].children[1].children[1].textContent,review.items[1].note);
  restored.run('const previous=currentWriting().id;createWriting()');
@@ -1024,4 +1307,1675 @@ test('review quotes must still match after Markdown conversion and source correc
  assert.equal(check.items[0].status,'unchecked');
  assert.doesNotMatch(JSON.stringify(check),/30 million/);
  assert.equal(check.items[1].quote,'City Hall');
+});
+
+test('manual import explains HTTP 403 without attributing unrelated failures to it',()=>{
+ const app=setup('');
+ app.run(`projectTab='research';researchContext={projectId:activeProjectId};
+   researchStore().results=[{title:'Blocked',url:'https://example.org/blocked',bodyStatus:'manual',importFailure:{httpStatus:403}}];
+   renderResearch()`);
+ const hint=()=>app.get('researchResultList').children[0].children[1].textContent;
+ assert.equal(hint(),words.en.researchManualBlockedHint);
+ app.run(`selectedResearchRound(researchStore()).results.push({title:'Timed out',url:'https://example.org/timeout',bodyStatus:'manual',importFailure:{error:'timeout'}});
+   renderResearch()`);
+ assert.equal(hint(),words.en.researchManualMixedHint);
+ app.run('selectedResearchRound(researchStore()).results.shift();renderResearch()');
+ assert.equal(hint(),words.en.researchManualHint);
+});
+
+test('an explicit source gap lets the writer confirm a source and rerun the same brief without replacing the draft',async()=>{
+ const app=setup('');
+ const brief='Add background on the publication dispute.';
+ const url='https://example.org/report';
+ app.get('brief').value=brief;
+ app.run("projectTab='writing';save();currentProject().writings.push(makeWriting(currentProject(),{name:'Other draft'}));");
+ let generated=0;
+ const requests=[];
+ app.setFetch(async(path,options)=>{
+  const payload=JSON.parse(options.body);
+  requests.push([path,payload]);
+  if(path==='/api/research'){
+   const result={phase:'done',data:{results:[{url,title:'Publication dispute',score:85}],candidates:[]}};
+   let sent=false;
+   return {ok:true,body:{getReader:()=>({read:async()=>sent?{done:true}:(sent=true,{done:false,value:new TextEncoder().encode(JSON.stringify(result)+'\n')})})}};
+  }
+  if(path==='/api/website')return {ok:true,json:async()=>({url,title:'Publication dispute',text:'The publisher supplied a written statement. The two parties disagree about the terms of their agreement.'})};
+  generated++;
+  const content=generated===1?{kind:'message',body:'More evidence is needed for the background.',sourceGap:{reason:'The selected materials do not cover the dispute.',query:'publication dispute'}}:
+   {kind:'article',title:'A new lead',body:'The publisher supplied a written statement.'};
+  return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(content)}}]})};
+ });
+ await app.get('customRun').onclick();
+ assert.equal(app.run('currentWriting().sourceGap.query'),'publication dispute');
+ assert.equal(app.get('writingChatRedirect').hidden,true);
+ assert.equal(app.get('modelActivityText').textContent,'More information needed');
+ assert.equal(app.run('currentWriting().writingRequests.length'),1);
+ assert.equal(requests.length,1);
+ await app.get('writingSourceGap').children.at(-1).children.at(-1).onclick();
+ assert.equal(app.run('projectTab'),'writing');
+ assert.equal(app.run('currentProject().sources.length'),0);
+ const panel=app.get('writingSourceGap');
+ const checkbox=panel.children.at(-2).children[1].children[0];
+ checkbox.checked=true;
+ checkbox.onchange();
+ panel.children.at(-1).children.at(-1).onclick();
+ assert.equal(app.run('currentWriting().selectedSourceIds.length'),1);
+ await panel.children.at(-1).children.at(-1).onclick();
+ assert.equal(app.run('currentProject().sources.length'),1);
+ assert.equal(app.run('currentWriting().selectedSourceIds.length'),1);
+ assert.equal(app.run('currentProject().writings.at(-1).selectedSourceIds.length'),0);
+ assert.equal(app.run('currentWriting().article'),'Original sentence.');
+ assert.equal(app.run('currentWriting().pending.output'),'The publisher supplied a written statement.');
+ assert.equal(app.run('currentWriting().writingRequests.length'),2);
+ const sent=JSON.parse(requests.at(-1)[1].messages[1].content);
+ assert.equal(sent.brief,brief);
+ assert.match(sent.sources,/The publisher supplied a written statement/);
+});
+
+test('Write & edit redirects discussion and Chat only leaves the draft unchanged',async()=>{
+ const app=setup('');
+ app.get('brief').value='What story angles could I explore?';
+ app.run(`var captured;request=async(path,payload)=>{
+  captured=JSON.parse(payload.messages[1].content);
+  return {choices:[{message:{content:'{"kind":"message","reason":"discussion","body":""}'}}]};
+ }`);
+ await app.get('customRun').onclick();
+ assert.equal(app.get('writingChatRedirect').hidden,false);
+ assert.equal(app.run('currentWriting().conversation'),undefined);
+ assert.equal(app.run('currentWriting().writingRequests.length'),1);
+ app.get('openChatOnly').onclick();
+ assert.equal(app.get('brief').value,'What story angles could I explore?');
+ assert.equal(app.get('writingStyleControl').hidden,true);
+ assert.equal(app.get('openDraftUpload').hidden,true);
+ assert.equal(app.get('openNegativePrompt').hidden,true);
+ app.run(`request=async(path,payload)=>{
+  captured=JSON.parse(payload.messages[1].content);
+  return {choices:[{message:{content:'{"kind":"article","title":"Unrequested title","body":"Unrequested draft"}'}}]};
+ }`);
+ await app.get('customRun').onclick();
+ assert.equal(app.run('currentWriting().article'),'Original sentence.');
+ assert.equal(app.run('currentWriting().writingRequests.length'),1);
+ assert.equal(app.run('currentWriting().conversation.at(-1).reply'),words.en.writingChatNoDraft);
+ assert.equal(app.run('Object.hasOwn(captured,"style")||Object.hasOwn(captured,"negativePrompt")||Object.hasOwn(captured,"targetText")'),false);
+});
+
+test('Chat first streams and saves a plain reply without requiring a JSON envelope',async()=>{
+ const app=setup('');
+ app.run("setWritingMode('chat')");
+ app.get('brief').value='What sources should I look for?';
+ app.run(`var finishChat;
+  request=async(path,payload,options)=>{
+   options.onProgress({phase:'generating',text:'<think>internal reasoning'});
+   await new Promise(resolve=>finishChat=resolve);
+   options.onProgress({phase:'generating',text:'</think>Look for official announcements.'});
+   await new Promise(resolve=>finishChat=resolve);
+   return {choices:[{message:{content:'<think>internal reasoning</think>Look for official announcements.'}}]};
+  };`);
+ const work=app.get('customRun').onclick();
+ assert.equal(app.get('writingLiveAnswer').hidden,true);
+ app.run('finishChat()');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(app.get('writingLiveAnswer').textContent,'Look for official announcements.');
+ app.run('finishChat()');
+ await work;
+ assert.equal(app.run('currentWriting().conversation.at(-1).reply'),'Look for official announcements.');
+ assert.equal(app.run('currentWriting().article'),'Original sentence.');
+ assert.equal(app.run('currentWriting().chatTaskStatus.phase'),'completedModel');
+});
+
+test('Chat first unwraps legacy replies and keeps malformed envelopes out of the conversation',()=>{
+ const app=setup('');
+ const legacyReply='```json\n'+JSON.stringify({kind:'message',body:'Use official sources.'})+'\n```';
+ assert.equal(app.run(`chatReply(${JSON.stringify(legacyReply)})`),'Use official sources.');
+ assert.equal(app.run("chatReply(JSON.stringify({body:'Use regulatory filings.'}))"),'Use regulatory filings.');
+ assert.equal(app.run("chatReply('{\"kind\":\"message\",\"body\":\"Incomplete')"),'');
+});
+
+test('a legacy Reply ready status belongs to Chat only and stays there after writing',async()=>{
+ const storage=new Map(),app=setup('',storage);
+ app.run(`Object.assign(currentWriting(),{
+  workspaceMode:'write',
+  statusMessage:'Done',
+  generationFailed:false,
+  taskStatus:{task:'auto',phase:'completedModel',decision:'answered',started:1000,ended:161000},
+  conversation:[{request:'Explore angles',reply:'Compare the two policies.'}]
+ });save()`);
+ const restored=setup('',storage);
+ assert.equal(restored.get('modelActivity').hidden,true);
+ restored.get('showConversationPane').onclick();
+ assert.equal(restored.get('modelActivityText').textContent,'Reply ready');
+ assert.equal(restored.get('editorTaskTiming').textContent,'160s');
+ restored.get('showEditorPane').onclick();
+ assert.equal(restored.get('modelActivity').hidden,true);
+ restored.get('brief').value='Write a short draft.';
+ restored.run(`request=async()=>({choices:[{message:{content:'{"kind":"article","title":"Report","body":"A draft."}'}}]})`);
+ await restored.get('customRun').onclick();
+ assert.equal(restored.get('modelActivityText').textContent,words.en.generationReady);
+ restored.get('showConversationPane').onclick();
+ assert.equal(restored.get('modelActivityText').textContent,'Reply ready');
+});
+
+
+test('passage edits share the first three draft steps and live generation status',async()=>{
+ const storage=new Map(),app=setup('',storage);
+ const article=app.get('article');
+ article.selectionStart=0;
+ article.selectionEnd=article.value.length;
+ app.run(`currentWriting().workspaceMode='write';rememberSelection();
+  request=async(path,extra,options)=>{
+   options.onProgress({phase:'planning'});
+   options.onProgress({phase:'thinking'});
+   return new Promise((_,reject)=>options.controller.signal.addEventListener('abort',()=>reject(new DOMException('Stopped','AbortError'))));
+  }`);
+ app.get('shortenPassage').onclick();
+ const work=app.get('passageEditForm').onsubmit({preventDefault(){}});
+ const steps=app.get('writingSteps').children;
+ assert.deepEqual(steps.map(step=>step.children[1].textContent),['Wait for model','Plan','Generate']);
+ assert.deepEqual(steps.map(step=>step.dataset.state),['done','done','active']);
+ assert.equal(app.get('modelActivityText').textContent,'Generating');
+ app.get('cancelGeneration').onclick();
+ await work;
+ app.get('closePassageEdit').onclick();
+ const id=app.run('activeAnnotation().id');
+ for(const view of [app,setup('',storage)]){
+  view.run('selectEditTask(null)');
+  view.run('selectEditTask('+JSON.stringify(id)+')');
+  assert.deepEqual(view.get('writingSteps').children.map(step=>step.children[1].textContent),['Wait for model','Plan','Generate']);
+  assert.equal(view.get('modelActivityText').textContent,'Stopped');
+  assert.equal(view.get('editorTaskActions').hidden,true);
+  assert.equal(view.get('customRun').textContent,'Rerun this edit');
+  assert.equal(view.get('customRun').hidden,false);
+  assert.equal(view.get('customRun').disabled,false);
+ }
+});
+
+test('writing progress combines evidence and planning and separates verification from drafting',()=>{
+ const app=setup('');
+ app.run(`const job={mode:'write',task:'auto',phase:'waitingModel',started:Date.now()};
+  writingJobs.set(currentWriting().id,job);renderEditorTaskStatus()`);
+ const list=app.get('writingSteps');
+ const states=()=>list.children.map(step=>step.dataset.state);
+ assert.equal(list.hidden,false);
+ assert.deepEqual(states(),['active','pending','pending','pending']);
+ assert.deepEqual(list.children.map(step=>step.children[1].textContent),['Wait for model','Plan','Generate','Verify facts']);
+ app.run("job.writingStage='planning';job.sourceCheckState='active';job.stageStarts={planning:job.started};renderEditorTaskStatus()");
+ assert.equal(app.get('modelActivityText').textContent,words.en.writingCheckingSources);
+ assert.match(app.get('editorTaskTiming').title,/^Plan · /);
+ assert.deepEqual(states(),['done','active','pending','pending']);
+ assert.equal(list.children[1].children[1].textContent,'Plan');
+ app.run("job.thinkState='done';job.writingStage='sourceCheck';job.sourceCheckState='active';renderEditorTaskStatus()");
+ assert.deepEqual(states(),['done','active','pending','pending']);
+ assert.equal(list.children[1].children[1].textContent,'Plan');
+ app.run("job.sourceCheckState='done';renderEditorTaskStatus()");
+ assert.deepEqual(states(),['done','done','pending','pending']);
+ app.run("job.writingStage='drafting';job.phase='thinkingModel';job.didThink=true;renderEditorTaskStatus()");
+ assert.equal(app.get('modelActivityText').textContent,'Generating');
+ assert.deepEqual(states(),['done','done','active','pending']);
+ app.run("job.writingStage='grounding';renderEditorTaskStatus()");
+ assert.deepEqual(states(),['done','done','done','active']);
+ assert.equal(list.children[3].children[1].textContent,'Verify facts');
+ app.run("job.phase='failedModel';renderEditorTaskStatus()");
+ assert.deepEqual(states(),['done','done','done','failed']);
+ app.run("job.factsVerified=true;job.phase='completedModel';job.decision='written';renderEditorTaskStatus()");
+ assert.deepEqual(states(),['done','done','done','done']);
+ app.run("job.factsVerified=false;job.writingStage='drafting';job.phase='generatingModel';job.sourceCheckState='skipped';renderEditorTaskStatus()");
+ assert.deepEqual(states(),['done','done','active','pending']);
+ assert.equal(list.children[1].children[1].textContent,'Plan');
+ app.run("job.sourceCheckState='failed';renderEditorTaskStatus()");
+ assert.equal(list.children[1].children[1].textContent,'Plan · Source check unavailable');
+ app.run("job.sourceCheckIssue={kind:'timeout',status:504};recordWritingRequest(currentWriting(),job);save();renderEditorTaskStatus()");
+ assert.equal(list.children[1].children[1].textContent,'Plan · Source check timed out (HTTP 504)');
+ assert.equal(app.run('currentWriting().taskStatus.sourceCheckIssue.kind'),'timeout');
+ assert.equal(app.run('currentWriting().writingRequests.at(-1).sourceCheckIssue.status'),504);
+ app.run("currentWriting().workspaceMode='chat';job.mode='chat';job.phase='thinkingModel';renderEditorTaskStatus()");
+ assert.equal(list.hidden,true);
+ assert.equal(app.get('modelActivityText').textContent,'Thinking');
+});
+
+
+test('fact-check failure keeps the candidate out of the editor and lets the user retry after reopening',async()=>{
+ const storage=new Map(),app=setup('',storage);
+ const brief='Write a new lead.';
+ app.run("addProjectSource('Report','A new lead.')");
+ app.get('brief').value=brief;
+ app.run(`request=async(path,extra,options)=>{
+  options.onProgress({phase:'plan',briefReview:{stage:'planned',summary:'Write a lead.',items:[]}});
+  options.onProgress({phase:'drafting'});
+  options.onProgress({phase:'generating',characters:62});
+  options.onProgress({phase:'grounding',verification:{draft:JSON.stringify({kind:'article',title:'New headline',body:'A new lead.'}),plan:{summary:'Write a lead.',requirements:[]}}});
+  options.onProgress({phase:'groundingIssue',issue:{kind:'timeout'}});
+  throw Error('The draft could not be verified against the selected sources.');
+ }`);
+ await app.get('customRun').onclick();
+ assert.equal(app.get('article').value,'Original sentence.');
+ assert.equal(app.get('generationPreviewBody').textContent,'A new lead.');
+ assert.equal(app.get('generationPreviewStatus').textContent,'Unverified draft saved');
+ assert.equal(app.get('editorTaskActions').hidden,true);
+ assert.equal(app.get('checkFacts').textContent,'Check');
+ assert.equal(app.get('checkFacts').disabled,false);
+ const restored=setup('',storage);
+ restored.run(`var retry; request=async(path,extra,options)=>{
+  retry=extra;
+  options.onProgress({phase:'grounded'});
+  return {choices:[{message:{content:extra.resumeVerification.draft}}]};
+ }`);
+ await restored.get('checkFacts').onclick();
+ assert.equal(restored.run('retry.sourcePreflight'),false);
+ assert.equal(restored.run('JSON.parse(retry.messages[1].content).brief'),brief);
+ assert.equal(restored.run('currentWriting().pending.output'),'A new lead.');
+ assert.equal(restored.run('currentWriting().taskStatus.verificationDraft'),undefined);
+ assert.equal(restored.get('toggleSavedDraft').hidden,true);
+ assert.equal(restored.get('editorFields').hidden,false);
+ assert.equal(restored.get('generationPreview').hidden,true);
+});
+
+test('a held draft replaces empty editor fields until the user switches back, including after reload',async()=>{
+ const storage=new Map(),app=setup('',storage);
+ app.get('article').value='';
+ app.get('title').value='';
+ app.run("currentWriting().workspaceMode='write'");
+ app.get('brief').value='Report the vote.';
+ app.run(`request=async(path,extra,options)=>{
+  options.onProgress({phase:'drafting'});
+  options.onProgress({phase:'grounding',verification:{draft:JSON.stringify({kind:'article',title:'The vote',body:'The bill passed.'})}});
+  options.onProgress({phase:'groundingIssue',issue:{kind:'unsupported',count:1,details:[{sentenceId:2,start:10,end:26,reason:'Missing vote tally.'}]}});
+  throw Error('The draft could not be verified against the selected sources.');
+ }`);
+ await app.get('customRun').onclick();
+ for(const view of [app,setup('',storage)]){
+  assert.equal(view.get('generationPreview').hidden,false);
+  assert.equal(view.get('editorFields').hidden,true);
+  assert.equal(view.get('article').value,'');
+  assert.equal(view.get('title').value,'');
+  assert.equal(view.get('editorTaskActions').hidden,true);
+  assert.equal(view.get('checkFacts').textContent,'Check');
+  assert.equal(view.get('toggleSavedDraft').textContent,'Back to editor');
+  view.get('toggleSavedDraft').onclick();
+  assert.equal(view.get('generationPreview').hidden,true);
+  assert.equal(view.get('editorFields').hidden,false);
+  view.get('article').value='Manual notes.';
+  view.get('toggleSavedDraft').onclick();
+  assert.equal(view.get('editorFields').hidden,true);
+  assert.equal(view.get('generationPreviewBody').textContent,'The bill passed.');
+  assert.equal(view.get('article').value,'Manual notes.');
+ }
+ app.run('currentJob().groundingIssue={kind:"unsupported",count:6};renderGenerationPreview()');
+ assert.equal(app.get('generationPreviewCount').hidden,true);
+ assert.equal(app.get('editorTaskActions').hidden,true);
+ assert.equal(app.get('checkFacts').textContent,'Check');
+ assert.equal(app.get('checkFacts').disabled,false);
+});
+
+test('mode switches leave an in-flight draft or chat attached to its starting mode',async()=>{
+ const app=setup('');
+ app.get('brief').value='Write a new lead.';
+ app.run(`var resolveTask;
+  request=async()=>new Promise(resolve=>resolveTask=resolve)`);
+ const draft=app.get('customRun').onclick();
+ assert.equal(app.get('cancelGeneration').hidden,false);
+ app.get('showConversationPane').onclick();
+ assert.equal(app.run('writingMode(currentWriting())'),'chat');
+ assert.equal(app.get('cancelGeneration').hidden,true);
+ assert.equal(app.get('customRun').disabled,true);
+ assert.equal(app.get('writingReviewDot').hidden,false);
+ app.get('brief').value='An unsent question';
+ app.run('save();resolveTask({choices:[{message:{content:JSON.stringify({kind:"article",title:"Title",body:"A new lead."})}}]})');
+ await draft;
+ assert.equal(app.get('brief').value,'An unsent question');
+ assert.equal(app.get('writingConversation').children.length,0);
+ assert.equal(app.run('currentWriting().pending.output'),'A new lead.');
+ const chat=app.get('customRun').onclick();
+ app.get('showEditorPane').onclick();
+ assert.equal(app.run('writingMode(currentWriting())'),'write');
+ assert.equal(app.get('cancelGeneration').hidden,true);
+ assert.equal(app.get('writingActivityDot').hidden,false);
+ app.get('brief').value='An unsent edit';
+ app.run('save();resolveTask({choices:[{message:{content:JSON.stringify({kind:"message",body:"A chat reply."})}}]})');
+ await chat;
+ assert.equal(app.get('brief').value,'An unsent edit');
+ assert.equal(app.get('modelActivityText').textContent,words.en.generationReady);
+ assert.equal(app.run('currentWriting().pending.output'),'A new lead.');
+ app.get('showConversationPane').onclick();
+ assert.equal(app.get('modelActivityText').textContent,'Reply ready');
+ assert.equal(app.get('writingConversation').children[0].children[1].textContent,'A chat reply.');
+});
+
+test('a generated draft keeps verified citations and puts them in a separate reading view',async()=>{
+ const body='The policy starts in June.';
+ const sourceQuote='The new policy takes effect on June 1.';
+ const citations=[
+  {quote:body,sourceNumber:1,sourceQuote},
+  {quote:body,sourceNumber:1,sourceQuote:'An invented excerpt.'},
+  {quote:'Missing claim.',sourceNumber:1,sourceQuote},
+ ];
+ const app=setup(JSON.stringify({kind:'article',title:'Policy update',body,citations}));
+ app.run("createWriting({workspaceMode:'write'});addProjectSource('Policy notice','The new policy takes effect on June 1.')");
+ app.get('brief').value='Write a short report';
+ await app.run("run('auto')");
+ assert.equal(app.get('article').value,body);
+ assert.equal(app.run('currentWriting().citations.length'),1);
+ assert.equal(app.run('currentWriting().citations[0].sourceId'),app.run('currentProject().sources[0].id'));
+ app.get('citationsToggle').onclick();
+ assert.equal(app.get('article').hidden,true);
+ assert.equal(app.get('citationBody').children[1].textContent,'#1');
+ app.get('citationsToggle').onclick();
+ assert.equal(app.get('article').hidden,false);
+ assert.equal(app.get('article').value,body);
+});
+
+test('the citation switch preserves formatting and pending edits in a legacy Markdown draft',async()=>{
+ const storage=new Map([['newsroom-local',JSON.stringify({model:'mock',article:'Intro. **Target**. End.',markdownMode:'on'})]]);
+ const app=setup('**Changed**',storage);
+ app.get('article').selectionStart=7;
+ app.get('article').selectionEnd=17;
+ app.run('rememberSelection()');
+ await app.run("run('rewrite')");
+ app.get('citationsToggle').onclick();
+ app.get('citationsToggle').onclick();
+ app.get('accept').onclick();
+ assert.equal(app.get('article').value,'Intro. **Changed**. End.');
+ app.get('undo').onclick();
+ assert.equal(app.get('article').value,'Intro. **Target**. End.');
+});
+
+test('legacy plain-text drafts retain their Markdown backup and explicit source references',()=>{
+ const article='# Title\n\n**Body** (Source #1)';
+ const storage=new Map([['newsroom-local',JSON.stringify({model:'mock',article,markdownMode:'off'})]]);
+ const app=setup('',storage);
+ app.run("addProjectSource('Original report','Original details')");
+ assert.equal(app.get('article').value,'Title\n\nBody (Source #1)');
+ assert.equal(app.run('currentWriting().markdownBackup.source'),article);
+ app.get('citationsToggle').onclick();
+ assert.equal(app.get('citationBody').children[1].textContent,'#1');
+});
+
+test('preflight offers a choice before generation and resumes the identical brief without a second preflight',async()=>{
+ const app=setup('');
+ const requests=[];
+ const brief='Confirm the date the pretraining restriction starts.';
+ app.setFetch(async(path,options)=>{
+  const payload=JSON.parse(options.body);requests.push(payload);
+  return {ok:true,json:async()=>requests.length===1?{sourceGap:{reason:'No selected source confirms the date.',query:'Opus restriction start date'}}:
+   {choices:[{message:{content:JSON.stringify({kind:'article',title:'Policy update',body:'The date remains unconfirmed.'})}}]}};
+ });
+ app.get('brief').value=brief;
+ await app.get('customRun').onclick();
+ assert.equal(app.get('article').value,'Original sentence.');
+ assert.equal(app.run('currentWriting().sourceGap.preflight'),true);
+ assert.deepEqual(app.get('writingSteps').children.map(step=>step.dataset.state),['done','done','pending','pending']);
+ assert.equal(app.get('writingSteps').children[1].children[1].textContent,'Plan');
+ assert.equal(app.run('currentWriting().taskStatus.sourceCheckPaused'),true);
+ const actions=app.get('writingSourceGap').children.at(-1);
+ assert.equal(actions.children[0].textContent,words.en.writingUseExistingSources);
+ await actions.children[0].onclick();
+ assert.equal(requests[0].sourcePreflight,true);
+ assert.equal(JSON.parse(requests[1].messages[1].content).knownEvidenceGap,'No selected source confirms the date.');
+ assert.equal(requests[1].sourcePreflight,false);
+ assert.equal(app.get('writingSteps').children[1].dataset.state,'done');
+ assert.equal(JSON.parse(requests[1].messages[1].content).brief,brief);
+ assert.equal(app.run('currentWriting().pending.output'),'The date remains unconfirmed.');
+});
+
+test('accepting a whole draft records a version and flags citations affected by the revision',async()=>{
+ const app=setup(JSON.stringify({kind:'article',title:'Updated',body:'The date remains unconfirmed.'}));
+ app.run("addProjectSource('Original memo','A note appeared in December.');currentWriting().citations=[{quote:'Original sentence.',sourceId:currentProject().sources[0].id,sourceQuote:'A note appeared in December.'}]");
+ // Capture the original after import, as a legacy draft may already have a baseline.
+ app.run('currentWriting().versions[0].citations=currentWriting().citations');
+ app.get('brief').value='Clarify the date.';
+ await app.get('customRun').onclick();
+ app.get('accept').onclick();
+ assert.equal(app.get('article').value,'The date remains unconfirmed.');
+ assert.equal(app.run('currentWriting().versions.length'),2);
+ assert.equal(app.run('currentWriting().versions[0].article'),'Original sentence.');
+ assert.equal(app.run('currentWriting().citationReviews[0].sourceQuote'),'A note appeared in December.');
+ assert.equal(app.get('refreshCitations').hidden,false);
+ app.get('refreshCitations').onclick();
+ assert.equal(app.get('writingComparison').open,true);
+ assert.equal(app.get('writingComparisonTitle').textContent,words.en.writingReviewCitation);
+ app.get('writingComparisonBody').children.at(-1).children[0].onclick();
+ assert.equal(app.get('refreshCitations').hidden,true);
+ const writingHistory=app.get('writingRequestsList');
+ const history=app.run('currentWriting().writingRequests[0]');
+ assert.equal(app.run('currentWriting().versions.at(-1).requestId'),history.id);
+ assert.equal(history.resultVersion,undefined);
+ const row=writingHistory.children.find(entry=>entry.children[0].textContent==='Clarify the date.');
+ row.children[1].children.at(-1).onclick();
+ assert.equal(app.get('writingComparison').open,true);
+ assert.match(app.get('writingComparisonTitle').textContent,/Draft revision/);
+ const comparison=app.get('writingComparisonBody');
+ const columns=comparison.children.at(-2);
+ assert.equal(columns.children.length,2);
+ assert.equal(columns.children[0].children[0].textContent,words.en.changeBefore);
+ assert.match(columns.children[1].children[0].textContent,/After edit/);
+ const diffNav=comparison.children.at(-3);
+ assert.equal(diffNav.children[2].textContent,'1 / 2');
+ diffNav.children[3].onclick();
+ assert.equal(diffNav.children[2].textContent,'2 / 2');
+ const before=columns.children[0].children[1].children.at(-1);
+ const after=columns.children[1].children[1].children.at(-1);
+ assert.ok(before.children.some(part=>part.textContent==='Original sentence'));
+ assert.ok(after.children.some(part=>part.textContent==='The date remains unconfirmed'));
+
+});
+
+test('editing the targeted passage while a suggestion runs preserves the passage and exposes safe regeneration',async()=>{
+ const app=setup('');
+ const draft='Intro.\nOriginal sentence.\nEnd.';
+ app.get('article').value=draft;
+ app.run("save();currentWriting().annotations=[{id:'passage',quote:'Original sentence.',start:7,end:25,snapshot:currentWriting().article,instruction:'Shorten the passage.',status:'queued'}]");
+ let finish;
+ app.setFetch(async()=>new Promise(resolve=>{finish=resolve;}));
+ const job=app.run("run('rewrite',currentWriting().annotations[0],{project:currentProject(),writing:currentWriting()})");
+ app.get('article').value='Intro.\nOriginal revised sentence.\nEnd.';
+ finish({ok:true,json:async()=>({choices:[{message:{content:'Short sentence.'}}]})});
+ await job;
+ assert.equal(app.get('article').value,'Intro.\nOriginal revised sentence.\nEnd.');
+ app.run("selectEditTask('passage')");
+ app.get('customRun').onclick();
+ assert.equal(app.get('passageEditDialog').open,true);
+ assert.equal(app.get('passageEditDiff').children.length,2);
+ assert.equal(app.get('regeneratePassageSuggestion').textContent,'Regenerate from current text');
+ assert.equal(app.get('acceptPassageSuggestion').disabled,true);
+ assert.equal(app.run('currentWriting().annotations[0].status'),'ready');
+});
+
+test('returning to Write repairs older Research imports only when they belong to the saved source-gap search',()=>{
+ const app=setup('');
+ app.run(`
+  const draft=currentWriting(),project=currentProject();
+  draft.autoSelectSources=false;
+  draft.sourceGap={reason:'Need official timing',query:'Opus start date',brief:'Report the confirmed timing',preflight:true};
+  draft.taskStatus={phase:'completedModel',mode:'write',decision:'needsInput',started:1,ended:10};
+  project.sources=[
+   {id:'matched',number:1,name:'Matched report',origin:'research',url:'https://example.org/report',text:'Publication evidence.',createdAt:30},
+   {id:'wrong',number:2,name:'Other report',origin:'research',url:'https://example.org/unrelated',text:'Unrelated reporting.',createdAt:31},
+  ];
+  project.research={rounds:[{query:'Opus start date',startedAt:20,results:[{url:'https://example.org/report'}],candidates:[]}]};
+  showProjectTab('writing');
+ `);
+ assert.equal(app.run('currentWriting().selectedSourceIds.join(",")'),'matched');
+ assert.equal(app.get('writingSourceGap').children[0].textContent,'Sources added to this draft');
+ assert.equal(app.get('modelActivityText').textContent,'Sources added to this draft');
+ assert.equal(app.get('writingSourceGap').children.at(-1).children.at(-1).textContent,'Continue writing');
+});
+
+test('manual Research import is attached to the original draft and the handoff survives navigation and reload',async()=>{
+ const storage=new Map();
+ const app=setup('',storage);
+ app.run(`
+  const draft=currentWriting(),project=currentProject();
+  draft.autoSelectSources=false;
+  draft.sourceGap={reason:'Need official timing',query:'Opus start date',brief:'Report the confirmed timing',preflight:true,sourceIds:[],
+   research:{writingId:draft.id,roundId:'round-one',selected:[]}};
+  project.writings.push(makeWriting(project,{name:'Unrelated draft',autoSelectSources:false}));
+  projectTab='research';
+  researchContext={kind:'project',projectId:project.id};
+  const item={title:'Public announcement',url:'https://example.org/announcement',bodyStatus:'manual'};
+  const store=researchStore(researchContext);
+  store.rounds=[{id:'round-one',query:'Opus start date',results:[item],candidates:[]}];store.selectedRoundId='round-one';
+  openMaterialImport(researchContext,item);
+ `);
+ app.get('materialImportText').value='The public announcement confirms the restriction starts at the next scheduled model release.';
+ app.get('materialImportForm').onsubmit({preventDefault(){}});
+ app.run("showProjectTab('writing');save()");
+ assert.equal(app.run('currentWriting().selectedSourceIds.length'),1);
+ assert.equal(app.run('currentProject().writings.at(-1).selectedSourceIds.length'),0);
+ assert.equal(app.get('writingSourceGap').children[0].textContent,'Sources added to this draft');
+ const restored=setup('',storage);
+ assert.equal(restored.get('writingSourceGap').children[0].textContent,'Sources added to this draft');
+ let payload;
+ restored.setFetch(async(path,options)=>{
+  payload=JSON.parse(options.body);
+  return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({kind:'article',title:'Updated draft',body:'The new evidence confirms the timing.'})}}]})};
+ });
+ await restored.get('writingSourceGap').children.at(-1).children.at(-1).onclick();
+ const assignment=JSON.parse(payload.messages[1].content);
+ assert.equal(assignment.brief,'Report the confirmed timing');
+ assert.match(assignment.sources,/public announcement confirms/);
+ assert.equal(payload.sourcePreflight,true);
+ assert.equal(restored.get('writingSourceGap').hidden,true);
+});
+
+test('Continue writing consumes the added-sources card even on verification failure and reload',async()=>{
+ const storage=new Map(),app=setup('',storage);
+ app.run(`
+  addProjectSource('Timetable','Buses run until midnight.');
+  const writing=currentWriting();
+  writing.workspaceMode='write';
+  writing.sourceGap={reason:'Confirm schedule',query:'Bus timetable',brief:'Report on schedules',preflight:true,sourceIds:[]};
+  renderWritingSourceGap();
+  var failVerification;
+  request=async(path,extra,options)=>{
+   options.onProgress({phase:'grounding',verification:{draft:JSON.stringify({kind:'article',title:'Buses',body:'Night service.'})}});
+   options.onProgress({phase:'groundingIssue',issue:{kind:'unsupported',count:1}});
+   return new Promise((_,reject)=>failVerification=()=>reject(Error('The draft could not be verified against the selected sources.')));
+  };
+ `);
+ const panel=app.get('writingSourceGap');
+ const button=panel.children.at(-1).children.at(-1);
+ assert.equal(button.textContent,words.en.followupContinueWriting);
+ const running=button.onclick();
+ assert.equal(app.run('currentWriting().sourceGap'),null);
+ assert.equal(panel.hidden,true);
+ app.run('failVerification()');
+ await running;
+ assert.equal(panel.hidden,true);
+ assert.equal(app.get('editorTaskActions').hidden,true);
+ assert.equal(app.get('checkFacts').textContent,'Check');
+ assert.equal(app.get('checkFacts').disabled,false);
+ const reopened=setup('',storage);
+ assert.equal(reopened.get('writingSourceGap').hidden,true);
+ assert.equal(reopened.run('currentWriting().selectedSourceIds.length'),1);
+ // Simulate the saved presentation from a build that kept a consumed gap.
+ reopened.run("currentWriting().sourceGap={brief:'Report on schedules',preflight:true,sourceIds:[]};save()");
+ const legacy=setup('',storage);
+ assert.equal(legacy.get('writingSourceGap').hidden,true);
+ assert.equal(legacy.get('generationPreviewBody').textContent,'Night service.');
+});
+
+test('continuing with added sources can still show a new preflight request',async()=>{
+ const app=setup('');
+ app.run(`
+  addProjectSource('Timetable','Buses run until midnight.');
+  currentWriting().workspaceMode='write';
+  currentWriting().sourceGap={reason:'Confirm schedule',query:'Bus timetable',brief:'Report on schedules and fares',preflight:true,sourceIds:[]};
+  renderWritingSourceGap();
+  request=async()=>({sourceGap:{reason:'Confirm fares',query:'Ticket prices'}});
+ `);
+ const panel=app.get('writingSourceGap');
+ await panel.children.at(-1).children.at(-1).onclick();
+ assert.equal(panel.hidden,false);
+ assert.equal(panel.children[0].textContent,words.en.followupSourceGap);
+ assert.equal(app.run('currentWriting().sourceGap.query'),'Ticket prices');
+ assert.equal(app.run('currentWriting().sourceGap.sourceIds.length'),1);
+});
+
+test('inline search reflects live phases on Write and can hand off the same round to Research',async()=>{
+ const app=setup('');
+ app.run(`
+  currentWriting().sourceGap={reason:'Find confirmed timing',query:'Opus schedule',brief:'Verify the schedule',preflight:true,sourceIds:[]};
+  renderWritingSourceGap();
+ `);
+ const events=[];
+ let receive;
+ app.setFetch(async(path)=>{
+  assert.equal(path,'/api/research');
+  return {ok:true,body:{getReader:()=>({read:()=>new Promise(resolve=>{
+   if(events.length)resolve(events.shift());else receive=resolve;
+  })})}};
+ });
+ const send=async event=>{
+  const chunk={done:false,value:new TextEncoder().encode(JSON.stringify(event)+'\n')};
+  if(receive){const next=receive;receive=null;next(chunk);}else events.push(chunk);
+  await new Promise(resolve=>setImmediate(resolve));
+ };
+ const panel=app.get('writingSourceGap');
+ const button=()=>panel.children.at(-1).children.at(-1);
+ const run=button().onclick();
+ const steps=panel.children.at(-2);
+ const states=()=>steps.children.map(step=>step.dataset.state);
+ const meta=()=>panel.children.at(-1).children[0].children;
+ assert.deepEqual(steps.children.map(step=>step.children[1].textContent),[
+  words.en.researchPrepareStep,words.en.researchPlanStep,words.en.researchSearchStep,words.en.researchRankStep,words.en.researchCheckStep
+ ]);
+ assert.deepEqual(states(),['active','pending','pending','pending','pending']);
+ await send({phase:'planning'});
+ assert.deepEqual(states(),['done','active','pending','pending','pending']);
+ await send({phase:'searching',route:{kind:'news',engines:['example'],queries:['Opus']}});
+ assert.equal(app.run('projectTab'),'writing');
+ assert.deepEqual(states(),['done','done','active','pending','pending']);
+ assert.equal(meta()[0].textContent,words.en.searchNewsAndWeb);
+ assert.match(meta()[1].textContent,/^Elapsed /);
+ assert.equal(button().textContent,words.en.researchSearching);
+ assert.equal(button().disabled,true);
+ const id=app.run('currentWriting().sourceGap.research.roundId');
+ await send({phase:'ranking',rankingProgress:{processed:0,total:15}});
+ assert.deepEqual(states(),['done','done','done','active','pending']);
+ assert.equal(button().textContent,words.en.researchRanking);
+ assert.equal(meta()[0].textContent,'0/15 processed');
+ await send({phase:'ranking',rankingProgress:{processed:6,total:15,remainingMs:60000}});
+ assert.equal(panel.children.at(-2),steps);
+ assert.equal(meta()[0].textContent,'6/15 processed');
+ assert.match(meta()[1].textContent,/About 1 min left for scoring/);
+ await send({phase:'done',data:{results:[{title:'Original announcement',url:'https://example.org/announcement'}],candidates:[]}});
+ receive({done:true});
+ await run;
+ assert.ok(!panel.children.includes(steps));
+ const more=panel.children.at(-1).children.find(child=>child.textContent===words.en.followupMoreInResearch);
+ assert.ok(more);
+ more.onclick();
+ assert.equal(app.run('projectTab'),'research');
+ assert.equal(app.run('researchStore().selectedRoundId'),id);
+});
+
+test('inline supplement checks skip lower scores and pause after three readable sources until Research continues',async()=>{
+ const app=setup('');
+ app.run("currentWriting().sourceGap={reason:'Need evidence',query:'Public report',brief:'Verify the report',preflight:true,sourceIds:[]};renderWritingSourceGap()");
+ const checked=[],progress=[];
+ const hits=[96,92,90,86,80,65].map((score,index)=>({url:'https://example.org/report-'+index,title:'Public report '+index,score}));
+ app.setFetch(async(path,options)=>{
+  if(path==='/api/research'){
+   let sent=false;
+   const done={phase:'done',data:{results:hits.slice(0,5),candidates:hits.slice(5)}};
+   return {ok:true,body:{getReader:()=>({read:async()=>sent?{done:true}:(sent=true,{done:false,value:new TextEncoder().encode(JSON.stringify(done)+'\n')})})}};
+  }
+  const {url}=JSON.parse(options.body);
+  checked.push(url);
+  const tracker=panel.children.find(child=>child.className?.includes('followup-search-steps'));
+  if(tracker){
+   const meta=panel.children.find(child=>child.className?.includes('followup-search-meta'))||panel.children.at(-1).children[0];
+   progress.push([tracker.children.at(-1).dataset.state,meta.children[0].textContent]);
+  }
+  return {ok:true,json:async()=>({url,title:'Source',text:'The public report contains additional evidence for the draft.'})};
+ });
+ const panel=app.get('writingSourceGap');
+ await panel.children.at(-1).children.at(-1).onclick();
+ assert.deepEqual(checked,hits.slice(0,3).map(item=>item.url));
+ assert.deepEqual(progress,[
+  ['active','0/5 checked · 0 ready to add'],
+  ['active','1/5 checked · 1 ready to add'],
+  ['active','2/5 checked · 2 ready to add']
+ ]);
+ assert.equal(panel.children.at(-2).children.length,4);
+ const actions=panel.children.at(-1).children;
+ assert.deepEqual(actions.map(action=>action.textContent),[
+  words.en.followupMoreInResearch,words.en.followupWriteWithoutAdding,words.en.researchAdd
+ ]);
+ const more=panel.children.at(-1).children.find(child=>child.textContent===words.en.followupMoreInResearch);
+ more.onclick();
+ assert.equal(checked.length,3);
+ assert.equal(app.get('researchContinueInline').hidden,false);
+ app.get('researchContinueInline').onclick();
+ await app.run('researchCheckQueue');
+ assert.deepEqual(checked,hits.slice(0,5).map(item=>item.url));
+ assert.equal(app.get('researchSteps').children[4].children[3].textContent,'Recommended 5/5');
+ app.get('researchCandidatesLabel').onclick();
+ await app.run('researchCheckQueue');
+ assert.deepEqual(checked,hits.map(item=>item.url));
+});
+
+test('opening lower relevance from a paused inline search checks only that group',async()=>{
+ const app=setup(''),requests=[];
+ app.run(`projectTab='research';researchContext={projectId:activeProjectId};
+  researchStore().rounds=[{id:'inline',completedAt:1,steps:{checking:'pending'},inlineChecks:'limited',
+   results:[{title:'Next recommendation',url:'https://one.org/story',score:80}],
+   candidates:[{title:'Other',url:'https://two.org/story',score:55}]}];renderResearch()`);
+ app.setFetch(async(_url,options)=>{
+  const {url}=JSON.parse(options.body);
+  requests.push(url);
+  return {ok:true,json:async()=>({url,text:'Body'})};
+ });
+ app.get('researchCandidatesLabel').onclick();
+ await app.run('researchCheckQueue');
+ assert.deepEqual(requests,['https://two.org/story']);
+ assert.equal(app.get('researchContinueInline').hidden,false);
+ app.get('researchContinueInline').onclick();
+ await app.run('researchCheckQueue');
+ assert.deepEqual(requests,['https://two.org/story','https://one.org/story']);
+});
+
+test('Research opened from Write uses the standard add button and returns the source to the draft',async()=>{
+ const app=setup('');
+ app.run(`
+  const project=currentProject(),writing=currentWriting(),context={projectId:project.id};
+  writing.autoSelectSources=false;
+  writing.sourceGap={reason:'Evidence needed',query:'Public report',brief:'Check the date',sourceIds:[],
+   research:{roundId:'r1',selected:[],writingId:writing.id}};
+  const item={title:'Public report',url:'https://example.org/report',score:90};
+  project.research={query:'Public report',selectedRoundId:'r1',rounds:[{id:'r1',query:'Public report',results:[item],inlineChecks:'limited',completedAt:1}]};
+  rememberResearchBody(context,item,{checkedAt:Date.now(),url:item.url,title:item.title,text:'The report confirms the date stated in the official schedule.'});
+  showProjectTab('research');
+ `);
+ const list=app.get('researchResultList');
+ const card=list.children[0].children.at(-1).children[0];
+ const add=card.children.at(-1).children.at(-1);
+ assert.equal(add.textContent,words.en.researchAdd);
+ assert.equal(add.className,'primary');
+ await add.onclick();
+ assert.equal(app.run('projectTab'),'research');
+ assert.equal(app.run('currentWriting().selectedSourceIds.length'),1);
+ app.run("showProjectTab('writing')");
+ assert.equal(app.get('writingSourceGap').children[0].textContent,words.en.followupSourcesReady);
+ assert.equal(app.get('writingSourceGap').children.at(-1).children.at(-1).textContent,words.en.followupContinueWriting);
+});
+
+for(const [button,instruction] of [
+ ['rewritePassage',/Rewrite this passage for clarity/],
+ ['expandPassage',/Expand this passage.*supported by the selected sources/],
+ ['shortenPassage',/Shorten this passage.*Keep the central facts/]
+]){
+ test(`${button} suggests a change to the selected text only`,async()=>{
+  const app=setup('');
+  const article=app.get('article');
+  const original='Keep this first. Rewrite this passage. Keep this last.';
+  article.value=original;
+  article.selectionStart=17;
+  article.selectionEnd=38;
+  app.run('rememberSelection()');
+  assert.equal(app.get('selectionTools').hidden,false);
+  let request;
+  app.setFetch(async(path,options)=>{
+   request=JSON.parse(options.body);
+   return {ok:true,json:async()=>({choices:[{message:{content:'Edited.'}}]})};
+  });
+  app.get(button).onclick();
+  assert.equal(app.get('passageEditDialog').open,true);
+  assert.equal(app.get('passageComposerOptions').children[0],app.get('writingComposerOptions'));
+  assert.match(app.get('passageEditInstruction').value,instruction);
+  assert.equal(request,undefined);
+  assert.equal(app.run('currentWriting().annotations.length'),0);
+  await app.get('passageEditForm').onsubmit({preventDefault(){}});
+  assert.equal(app.get('passageEditDialog').open,true);
+  assert.equal(app.get('passageEditReview').hidden,false);
+  assert.equal(app.get('passageEditDiff').children.length,2);
+  assert.equal(app.get('selectionTools').hidden,true);
+  assert.equal(app.run('activeAnnotation().quote'),'Rewrite this passage.');
+  assert.equal(app.run('activeAnnotation().status'),'ready');
+  assert.equal(request.writingTask,'annotation');
+  const payload=JSON.parse(request.messages[1].content);
+  assert.match(payload.task,instruction);
+  assert.equal(payload.targetText,'Rewrite this passage.');
+  assert.equal(article.value,original);
+  app.get('acceptPassageSuggestion').onclick();
+  assert.equal(app.get('passageEditDialog').open,false);
+  assert.ok(app.get('composer').children.includes(app.get('writingComposerOptions')));
+  assert.equal(article.value,'Keep this first. Edited. Keep this last.');
+ });
+}
+
+test('Shorten sets a word limit for the selected passage and displays final counts',async()=>{
+ const app=setup('');
+ const article=app.get('article');
+ const passage='The city council said on Friday that the river bridge will be closed until June while engineers repair its foundations.';
+ article.value='Before. '+passage+' After.';
+ article.selectionStart=8;
+ article.selectionEnd=8+passage.length;
+ app.get('brief').value='Write a detailed 1500-word article.';
+ app.run("currentWriting().workspaceMode='write';rememberSelection()");
+ const requests=[];
+ const concise='The council says the bridge will stay closed until June.';
+ app.setFetch(async(path,options)=>{
+  const request=JSON.parse(options.body);
+  assert.equal(request.reviseToPlan,true);
+  assert.equal(request.maxPassageWords,12);
+  requests.push(JSON.parse(request.messages[1].content));
+  return {ok:true,json:async()=>({choices:[{message:{content:concise}}],
+   briefReview:{stage:'checked',summary:'Final review',items:[]}})};
+ });
+ app.get('shortenPassage').onclick();
+ assert.match(app.get('passageEditInstruction').value,/half its length/);
+ await app.get('passageEditForm').onsubmit({preventDefault(){}});
+ assert.equal(requests.length,1);
+ assert.equal(requests[0].brief,undefined);
+ assert.match(requests[0].task,/20 words to about 10 words, at most 12 words/);
+ assert.equal(requests[0].targetText,passage);
+ assert.equal(app.run('activeAnnotation().output'),concise);
+ assert.equal(app.get('editorBriefSummary').textContent,'Final review');
+ assert.deepEqual(app.get('passageEditDiff').children.map(c=>c.children[0].textContent),['Before edit · 20 words','After edit · 10 words']);
+ assert.equal(article.value,'Before. '+passage+' After.');
+ app.get('acceptPassageSuggestion').onclick();
+ assert.equal(article.value,'Before. '+concise+' After.');
+});
+
+test('Shorten respects custom targets and rejects overlong results for saved default edits',async()=>{
+ const app=setup('');
+ const article=app.get('article');
+ const passage='The council said the bridge would stay closed for the remainder of June.';
+ article.value=passage;
+ let calls=0;
+ app.setFetch(async()=>{
+  calls++;
+  return {ok:true,json:async()=>({choices:[{message:{content:passage}}]})};
+ });
+ app.run(`currentWriting().workspaceMode='write';save();
+  currentWriting().annotations=[{id:'saved',preset:'shorten',status:'cancelled',quote:$('article').value,
+   start:0,end:$('article').value.length,snapshot:$('article').value,
+   instruction:'Shorten this passage. Keep the central facts, attribution and qualifications.'}];
+  selectEditTask('saved')`);
+ await app.get('customRun').onclick();
+ assert.equal(calls,1);
+ assert.equal(app.run('activeAnnotation().status'),'failed');
+ assert.match(app.get('editorTaskErrorMessage').textContent,/did not shorten/);
+ app.get('brief').value='Cut just one word.';
+ await app.get('customRun').onclick();
+ assert.equal(calls,2);
+ assert.equal(app.run('activeAnnotation().status'),'ready');
+});
+
+test('History hides pending, rejected and failed results while preserving their recorded state',async()=>{
+ const app=setup(JSON.stringify({kind:'article',title:'Suggested',body:'Suggested revision.'}));
+ app.get('brief').value='Revise the draft.';
+ await app.get('customRun').onclick();
+ assert.equal(app.get('article').value,'Original sentence.');
+ assert.equal(app.run('currentWriting().writingRequests[0].resultVersion.article'),'Suggested revision.');
+ const hasRow=label=>app.get('writingRequestsList').children.some(item=>item.children[0].textContent===label);
+ assert.equal(hasRow('Revise the draft.'),false);
+ app.get('discard').onclick();
+ assert.equal(app.run('currentWriting().writingRequests[0].resultVersion.article'),'Suggested revision.');
+
+ app.get('brief').value='Try again.';
+ app.setFetch(async()=>{throw new Error('Connection failed');});
+ await app.get('customRun').onclick();
+ assert.equal(app.run('currentWriting().writingRequests.at(-1).resultVersion'),undefined);
+ assert.equal(hasRow('Revise the draft.'),false);
+ assert.equal(hasRow('Try again.'),false);
+});
+
+test('History associates a legacy version only with a uniquely matching completed request',()=>{
+ const app=setup('');
+ app.run(`
+  const draft=currentWriting();
+  draft.versions.push({...draft.versions[0],id:'legacy',label:'writingVersionDraft',brief:'Write a brief.',article:'Saved result.'});
+  draft.writingRequests=[
+   {id:'completed',request:'Write a brief.',reply:t('generatedInEditor')},
+   {id:'stopped',request:'Write a brief.',reply:t('stoppedModel')}
+  ];
+  renderWritingRequests();
+ `);
+ const rows=app.get('writingRequestsList').children.filter(row=>row.children[0].textContent==='Write a brief.');
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].children[1].children[0].textContent,words.en.generatedInEditor);
+ assert.equal(rows[0].children[1].children.length,2);
+});
+
+test('the first saved version compares against an empty draft, even if the editor still matches it',()=>{
+ const app=setup('');
+ app.run(`
+  const draft=currentWriting(),version=draft.versions[0];
+  showWritingHistoryVersion(draft,version,'V1');
+ `);
+ const columns=app.get('writingComparisonBody').children.at(-2);
+ assert.equal(columns.children.length,2);
+ assert.equal(columns.children[0].children[1].children[0].textContent,'No draft before this version.');
+ assert.ok(columns.children[1].children[1].children.at(-1).children.some(part=>part.textContent==='Original sentence.'));
+});
+
+test('Edit collects custom instructions for the selected passage before generating',async()=>{
+ const app=setup('');
+ const article=app.get('article');
+ article.value='Intro. Original sentence. End.';
+ article.selectionStart=7;
+ article.selectionEnd=25;
+ app.get('customPassageEdit').onclick();
+ assert.equal(app.get('passageEditDialog').open,true);
+ assert.equal(app.get('passageEditQuote').textContent,'Original sentence.');
+ assert.equal(app.get('passageEditInstruction').value,'');
+ assert.equal(app.run('currentWriting().annotations.length'),0);
+ let request;
+ app.setFetch(async(path,options)=>{
+  request=JSON.parse(options.body);
+  return {ok:true,json:async()=>({choices:[{message:{content:'A clearer sentence.'}}]})};
+ });
+ app.get('passageEditInstruction').value='Explain this in plain English.';
+ const run=app.get('passageEditForm').onsubmit({preventDefault(){}});
+ assert.equal(app.get('passageEditDialog').open,true);
+ assert.equal(app.get('passageEditDialog').dataset.stage,'running');
+ assert.equal(app.get('modelActivity').hidden,false);
+ await run;
+ assert.equal(app.get('passageEditDialog').dataset.stage,'review');
+ const assignment=JSON.parse(request.messages[1].content);
+ assert.equal(assignment.targetText,'Original sentence.');
+ assert.match(assignment.task,/Explain this in plain English/);
+ assert.equal(article.value,'Intro. Original sentence. End.');
+ app.get('rejectPassageSuggestion').onclick();
+ assert.equal(app.get('passageEditDialog').open,false);
+ assert.equal(app.run('activeAnnotation().status'),'dismissed');
+ assert.equal(article.value,'Intro. Original sentence. End.');
+});
+
+test('closing passage review with X or Escape preserves the suggestion and its pending decision',()=>{
+ const app=setup('');
+ app.run(`
+  const writing=currentWriting();
+  writing.annotations=[{id:'pending',quote:'Original sentence.',start:0,end:18,snapshot:writing.article,
+   instruction:'Shorten it.',output:'Shorter.',status:'ready',requestId:'job'}];
+  writing.writingRequests=[{id:'job',request:'Shorten it.',reply:t('followupRevisionReady')}];
+  selectEditTask('pending');
+ `);
+ const dialog=app.get('passageEditDialog');
+ app.get('customRun').onclick();
+ assert.equal(dialog.open,true);
+ app.get('closePassageEdit').onclick();
+ assert.equal(dialog.open,false);
+ assert.equal(app.run('activeAnnotation().status'),'ready');
+ assert.equal(app.run('currentWriting().writingRequests[0].decision'),undefined);
+
+ app.get('customRun').onclick();
+ assert.equal(dialog.open,true);
+ app.get('sourcePicker').open=true;
+ dialog.oncancel({preventDefault(){}});
+ assert.equal(app.get('sourcePicker').open,false);
+ assert.equal(dialog.open,true);
+ dialog.oncancel({preventDefault(){}});
+ assert.equal(dialog.open,false);
+ assert.equal(app.run('activeAnnotation().status'),'ready');
+ assert.equal(app.run('activeAnnotation().output'),'Shorter.');
+ assert.equal(app.run('currentWriting().writingRequests[0].decision'),undefined);
+ assert.equal(app.get('article').value,'Original sentence.');
+});
+
+test('the X on an edit tab removes only that edit and preserves the manuscript and active sibling',()=>{
+ const app=setup('');
+ app.run(`
+  const writing=currentWriting();
+  writing.annotations=[
+   {id:'applied',quote:'Original sentence.',instruction:'First edit',status:'applied'},
+   {id:'ready',quote:'Original sentence.',instruction:'Second edit',status:'ready',output:'Shorter.'},
+   {id:'working',quote:'Original sentence.',instruction:'Third edit',status:'running'}
+  ];
+  selectEditTask('ready');
+ `);
+ const tabStrip=app.get('annotationList');
+ assert.equal(tabStrip.children[3].children[1].disabled,true);
+ tabStrip.children[1].children[1].onclick();
+ assert.equal(app.run('activeAnnotation().id'),'ready');
+ assert.equal(app.run('currentWriting().annotations.length'),2);
+ tabStrip.children[1].children[1].onclick();
+ assert.equal(app.run('currentWriting().activeAnnotationId'),null);
+ assert.equal(app.run('currentWriting().annotations[0].id'),'working');
+ assert.equal(app.get('article').value,'Original sentence.');
+});
+
+test('dismissed edits accept new instructions, rerun in the dialog, and hide the draft uploader',async()=>{
+ const app=setup('A new suggestion.');
+ const initial=app.get('article').value;
+ app.run(`
+  const writing=currentWriting();
+  writing.annotations=[{id:'edit',quote:'Original sentence.',start:0,end:18,snapshot:writing.article,
+   instruction:'Shorten it.',output:'Rejected suggestion.',status:'dismissed',requestId:'previous'}];
+  writing.writingRequests=[{id:'previous',request:'Shorten it.',reply:t('followupRevisionReady'),decision:t('changeRejected')}];
+  selectEditTask('edit');
+ `);
+ assert.equal(app.get('brief').disabled,false);
+ assert.equal(app.get('customRun').textContent,'Rerun this edit');
+ assert.equal(app.get('openDraftUpload').hidden,true);
+ let payload;
+ app.setFetch(async(path,options)=>{
+  payload=JSON.parse(options.body);
+  return {ok:true,json:async()=>({choices:[{message:{content:'A new suggestion.'}}]})};
+ });
+ app.get('brief').value='';
+ app.run('save();refreshEditorControls()');
+ assert.equal(app.get('customRun').disabled,true);
+ app.get('brief').value='Keep the meaning and clarify the attribution.';
+ app.run('save();refreshEditorControls()');
+ assert.equal(app.get('customRun').disabled,false);
+
+ const retry=app.get('customRun').onclick();
+ assert.equal(app.get('passageEditDialog').dataset.stage,'running');
+ await retry;
+ assert.match(JSON.parse(payload.messages[1].content).task,/clarify the attribution/);
+ assert.equal(app.get('passageEditDialog').dataset.stage,'review');
+ assert.equal(app.run('activeAnnotation().status'),'ready');
+ assert.equal(app.run('currentWriting().writingRequests[0].decision'),words.en.changeRejected);
+ assert.equal(app.get('article').value,initial);
+ app.get('acceptPassageSuggestion').onclick();
+ assert.equal(app.get('article').value,'A new suggestion.');
+ app.run('selectEditTask(null)');
+ assert.equal(app.get('openDraftUpload').hidden,false);
+});
+
+test('a generated preview stays visible through verification and never replaces the article on Stop',async()=>{
+ const app=setup('');
+ app.get('brief').value='Write the story.';
+ app.run(`var stream;
+  request=async(path,extra,options)=>{
+   stream=options.onProgress;
+   stream({phase:'drafting'});
+   stream({phase:'generating',previewText:'{"kind":"article","title":"Draft","body":"Early text'});
+   return new Promise((_,reject)=>options.controller.signal.addEventListener('abort',()=>reject(new DOMException('Stopped','AbortError'))));
+  }`);
+ const work=app.get('customRun').onclick();
+ assert.equal(app.get('generationPreviewBody').textContent,'Early text');
+ assert.equal(app.get('generationPreviewTitle').textContent,'Draft');
+ app.run(`stream({phase:'generating',previewText:' complete.","citations":['})`);
+ assert.equal(app.get('generationPreviewStatus').textContent,'Preparing citations · unverified');
+ assert.equal(app.get('generationPreviewBody').textContent,'Early text complete.');
+ assert.equal(app.get('article').value,'Original sentence.');
+ app.run(`stream({phase:'grounding',verification:{draft:JSON.stringify({kind:'article',title:'Draft',body:'Early text complete.'})}});
+  stream({phase:'groundingBatch',index:1,total:2})`);
+ assert.equal(app.get('generationPreviewBody').textContent,'Early text complete.');
+ assert.equal(app.get('generationPreviewStatus').textContent,'Verifying facts · group 1 of 2');
+ app.get('cancelGeneration').onclick();
+ await work;
+ assert.equal(app.get('editorTaskActions').hidden,true);
+ assert.equal(app.get('checkFacts').textContent,'Check');
+ assert.equal(app.get('checkFacts').disabled,false);
+ assert.equal(app.get('article').value,'Original sentence.');
+ assert.equal(app.run('currentWriting().pending'),null);
+});
+
+test('writing timings separate drafting, all verification rounds and optional brief coverage',()=>{
+ const app=setup('');
+ const result=app.run(`(()=>{
+  const job={task:'auto',mode:'write',stageStarts:{planning:1000,generatingModel:3000,grounding:13000,checking:20000},ended:23000};
+  noteWritingPhase(job,{phase:'grounding',recheck:true});
+  snapshotEditorTask(currentWriting(),job);
+  return writingDurations(currentWriting().taskStatus);
+ })()`);
+ assert.deepEqual({...result},{planning:'2s',generatingModel:'10s',grounding:'7s',checking:'3s'});
+});
+
+const suggestions=[
+ {topic:'Scanning',reason:'Confirm the process.',query:'scanning process'},
+ {topic:'Quantity',reason:'Confirm the count.',query:'book total'},
+ {topic:'Motive',reason:'Confirm the motive.',query:'company statement'}
+];
+function nestedElements(root){
+ return [root,...(root.children||[]).flatMap(nestedElements)];
+}
+function byLabel(root,text){
+ const button=nestedElements(root).find(node=>node.textContent===text&&node.onclick&&!node.hidden);
+ assert.ok(button,'Missing action '+text);
+ return button;
+}
+function supplementResponse(url){
+ const done={phase:'done',data:{results:[{url,title:'Report',score:90}],candidates:[]}};
+ let sent=false;
+ return {ok:true,body:{getReader:()=>({read:async()=>sent?{done:true}:(sent=true,{done:false,value:new TextEncoder().encode(JSON.stringify(done)+'\n')})})}};
+}
+test('source cards keep queries and choices on paging, allow changing selections, and resume the brief once',async()=>{
+ const storage=new Map(),app=setup('',storage),panel=app.get('writingSourceGap');
+ const brief='Review the reporting about books.';
+ app.get('brief').value=brief;
+ const payloads=[];
+ app.setFetch(async(path,options)=>{
+  if(path==='/api/research'){
+   assert.equal(JSON.parse(options.body).query,'original documents');
+   return supplementResponse('https://example.org/records');
+  }
+  if(path==='/api/website')return {ok:true,json:async()=>({url:'https://example.org/records',text:'The document describes the scanning process.'})};
+  payloads.push(JSON.parse(options.body));
+  return {ok:true,json:async()=>payloads.length===1?{sourceGaps:suggestions}:
+   {choices:[{message:{content:JSON.stringify({kind:'article',title:'Books',body:'A report describes the process.'})}}]}};
+ });
+ await app.get('customRun').onclick();
+ const query=()=>panel.children.find(el=>el.className==='followup-search-query');
+ const nav=()=>panel.children[0].children[1].children;
+ query().value='original documents';query().oninput();
+ nav()[2].onclick();
+ assert.equal(query().value,'book total');
+ assert.equal(app.run('currentWriting().sourceGap.cards[0].skipped'),undefined);
+ byLabel(panel,'Skip this one').onclick();
+ assert.equal(nav()[1].textContent,'2 / 2');
+ assert.equal(query().value,'company statement');
+ byLabel(panel,'Skip this one').onclick();
+ assert.equal(query().value,'original documents');
+ await byLabel(panel,'Search sources').onclick();
+ const checkbox=()=>nestedElements(panel).find(node=>node.type==='checkbox');
+ checkbox().checked=true;checkbox().onchange();
+ nav()[2].onclick();nav()[0].onclick();
+ assert.equal(checkbox().checked,true);
+ byLabel(panel,'Add to draft').onclick();
+ assert.equal(app.run('currentWriting().selectedSourceIds.length'),1);
+ assert.equal(setup('',storage).get('writingSourceGap').children[0].textContent,'Sources added to this draft');
+ byLabel(panel,'Review suggestions').onclick();
+ byLabel(panel,'Change selection').onclick();
+ assert.equal(app.run('currentProject().sources.length'),1);
+ assert.equal(app.run('currentWriting().selectedSourceIds.length'),0);
+ assert.equal(checkbox().checked,true);
+ byLabel(panel,'Add to draft').onclick();
+ await byLabel(panel,'Continue writing').onclick();
+ assert.equal(app.run('currentWriting().sourceGap'),null);
+ assert.equal(panel.hidden,true);
+ assert.equal(payloads.length,2);
+ assert.equal(payloads[1].sourcePreflight,false);
+ const submitted=JSON.parse(payloads[1].messages[1].content);
+ assert.equal(submitted.brief,brief);
+ assert.match(submitted.sources,/scanning process/);
+ assert.equal(submitted.knownEvidenceGap,'Confirm the count.\nConfirm the motive.');
+});
+
+test('searching while paging keeps the result on the originating card and a queued search can be stopped',async()=>{
+ const app=setup(''),panel=app.get('writingSourceGap');
+ app.run(`currentWriting().sourceGap=makeGapSession(${JSON.stringify(suggestions)},'Original instruction',[],true);renderWritingSourceGap()`);
+ let finish;
+ const calls=[];
+ app.setFetch(async(path,options)=>{
+  if(path==='/api/website')return {ok:true,json:async()=>({url:'https://example.org/process',text:'Evidence of scanning.'})};
+  calls.push(JSON.parse(options.body).query);
+  return new Promise(resolve=>finish=resolve);
+ });
+ const first=byLabel(panel,'Search sources').onclick();
+ panel.onkeydown({target:{},key:'ArrowRight',preventDefault(){}});
+ byLabel(panel,'Search sources').onclick();
+ assert.equal(app.run('projectTab'),'writing');
+ assert.equal(app.run('queuedSuggestions.size'),1);
+ byLabel(panel,'Stop').onclick();
+ assert.equal(app.run('queuedSuggestions.size'),0);
+ finish(supplementResponse('https://example.org/process'));
+ await first;
+ assert.equal(nestedElements(panel).some(node=>node.type==='checkbox'),false);
+ panel.onkeydown({target:{},key:'ArrowLeft',preventDefault(){}});
+ assert.ok(nestedElements(panel).some(node=>node.type==='checkbox'));
+ assert.deepEqual(calls,['scanning process']);
+});
+
+test('optional suggestions in a draft can all be skipped without searching or losing the original request',async()=>{
+ const message={kind:'message',reason:'needs_input',body:'Some facts are missing.',sourceGaps:suggestions};
+ const app=setup(JSON.stringify(message)),panel=app.get('writingSourceGap');
+ app.get('brief').value='Report on the book collection.';
+ await app.get('customRun').onclick();
+ for(let i=0;i<3;i++)byLabel(panel,'Skip this one').onclick();
+ assert.equal(panel.children[0].textContent,'Write with current sources');
+ assert.equal(app.run('currentProject().research?.rounds.length||0'),0);
+ byLabel(panel,'Review suggestions').onclick();
+ assert.equal(panel.children[1].children[1].textContent,'Skipped');
+ assert.equal(app.run('currentWriting().sourceGap.brief'),'Report on the book collection.');
+});
+
+test('Check cleans a legacy count-only saved preview without running the planner or overwriting another draft',async()=>{
+ const storage=new Map(),app=setup('',storage);
+ app.run("addProjectSource('Transport','Riders protested.')");
+ app.get('brief').value='Write about bus fares.';
+ app.run(`currentWriting().workspaceMode='write';request=async(path,extra,options)=>{
+  const draft=JSON.stringify({kind:'article',title:'Buses',body:'Fares rose. Riders protested.'});
+  options.onProgress({phase:'grounding',verification:{draft}});
+  options.onProgress({phase:'groundingIssue',issue:{kind:'unsupported',count:1}});
+  throw Error('The draft could not be verified against the selected sources.');
+ }`);
+ await app.get('customRun').onclick();
+ const restored=setup('',storage);
+ assert.equal(restored.get('editorTaskActions').hidden,true);
+ assert.equal(restored.get('generationPreviewBody').textContent,'Fares rose. Riders protested.');
+ restored.run(`var sent;request=async(path,extra,options)=>{
+  sent=extra;
+  options.onProgress({phase:'grounded',removed:1});
+  return {removedSentences:1,choices:[{message:{content:JSON.stringify({kind:'article',title:'Buses',body:'Riders protested.'})}}]};
+ }`);
+ await restored.get('checkFacts').onclick();
+ assert.equal(restored.run('sent.sourcePreflight'),false);
+ assert.equal(restored.run('JSON.parse(sent.resumeVerification.draft).body'),'Fares rose. Riders protested.');
+ assert.equal(restored.get('article').value,'Original sentence.');
+ assert.equal(restored.run('currentWriting().pending.output'),'Riders protested.');
+});
+
+test('a queued suggestion keeps its own round and starting it does not abandon the first article check',async()=>{
+ const app=setup(''),panel=app.get('writingSourceGap');
+ app.run(`currentWriting().sourceGap=makeGapSession(${JSON.stringify(suggestions)},'Original instruction',[],true);renderWritingSourceGap()`);
+ const searches=[],bodies=[];
+ let finish;
+ app.setFetch(async(path,options)=>{
+  const {url,query}=JSON.parse(options.body);
+  if(path==='/api/website'){
+   bodies.push(url);
+   return {ok:true,json:async()=>({url,text:'Reporting on the selected subject.'})};
+  }
+  searches.push(query);
+  if(searches.length===1)return new Promise(resolve=>finish=resolve);
+  return supplementResponse('https://example.org/count');
+ });
+ const first=byLabel(panel,'Search sources').onclick();
+ panel.onkeydown({target:{},key:'ArrowRight',preventDefault(){}});
+ byLabel(panel,'Search sources').onclick();
+ finish(supplementResponse('https://example.org/process'));
+ await first;
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(searches,['scanning process','book total']);
+ assert.deepEqual(bodies.sort(),['https://example.org/count','https://example.org/process']);
+ assert.deepEqual(Array.from(app.run('currentWriting().sourceGap.cards.slice(0,2).map(c=>supplementSearchRound(currentProject(),c).query)')),searches);
+ const checkbox=nestedElements(panel).find(node=>node.type==='checkbox');
+ checkbox.checked=true;checkbox.onchange();
+ byLabel(panel,'Add to draft').onclick();
+ assert.equal(app.run('currentWriting().sourceGap.index'),2);
+ assert.equal(app.run('currentWriting().sourceGap.cards[0].addedIds'),undefined);
+ assert.equal(app.run('currentWriting().sourceGap.cards[1].addedIds[0]'),app.run('currentProject().sources[0].id'));
+});
+
+test('title and sentence corrections use original offsets, preserving later paragraphs and valid citations',()=>{
+ const app=setup('');
+ const body='One. Two.\n\nKeep this paragraph.';
+ const article={kind:'article',title:'Old',body,citations:[{quote:'Two.'},{quote:'Keep this paragraph.'}]};
+ const issue={kind:'unsupported',count:3,details:[
+  {start:10,end:14,reason:'Missing.',replacement:'Second sentence.'},
+  {start:0,end:3,reason:'Headline.',replacement:'New headline'},
+  {start:5,end:9,reason:'Unsupported.',replacement:''},
+  {start:500,end:888,reason:'Bad offsets.',replacement:'Bad text.'}
+ ]};
+ const edited=app.run(`verificationForRetry({verificationDraft:{draft:${JSON.stringify(JSON.stringify(article))}},groundingIssue:${JSON.stringify(issue)}}).draft`);
+ assert.deepEqual(JSON.parse(edited),{...article,title:'New headline',body:'Second sentence.\n\nKeep this paragraph.',citations:[article.citations[1]]});
+});
+
+test('Check on the editor uses the displayed article, removes only failed sentences and supports undo',async()=>{
+ const app=setup('');
+ app.get('title').value='Edited';
+ app.get('article').value='A verified claim. An invented fact.';
+ app.get('brief').value='';
+ app.run(`const source=addProjectSource('Report','A verified claim.');
+ currentWriting().citations=[{quote:'A verified claim.',sourceId:source.id,sourceQuote:'A verified claim.'},{quote:'An invented fact.'}];
+ var sent;request=async(path,extra,options)=>{
+  sent=extra;
+  options.onProgress({phase:'grounded',removed:1});
+  return {removedSentences:1,choices:[{message:{content:JSON.stringify({kind:'article',title:'Edited',body:'A verified claim.'})}}]};
+ }`);
+ await app.get('checkFacts').onclick();
+ assert.equal(app.run('sent.sourcePreflight'),false);
+ assert.equal(app.run('JSON.parse(sent.resumeVerification.draft).body'),'A verified claim. An invented fact.');
+ assert.equal(app.get('article').value,'A verified claim.');
+ assert.equal(app.get('title').value,'Edited');
+ assert.equal(app.get('brief').value,'');
+ assert.equal(app.run('currentWriting().citations.length'),1);
+ assert.equal(app.get('factCheckStatus').textContent,words.en.reviewComplete+' · '+words.en.factUndoHint);
+ app.get('undo').onclick();
+ assert.equal(app.get('article').value,'A verified claim. An invented fact.');
+ assert.equal(app.run('currentWriting().citations.length'),2);
+ assert.equal(app.get('factCheckStatus').hidden,true);
+ app.get('redo').onclick();
+ assert.equal(app.get('article').value,'A verified claim.');
+});
+
+test('Check preserves the article on missing sources, timeouts, cancellation or a stale result',async()=>{
+ const app=setup('');
+ const check=app.get('checkFacts');
+ app.run('var calls=0;request=async()=>{calls++}');
+ await check.onclick();
+ assert.equal(app.run('calls'),0);
+ assert.equal(app.get('factCheckStatus').textContent,words.en.factNoSources);
+ app.run(`addProjectSource('Notes','Original sentence.');
+ request=async(path,extra,options)=>{
+  options.onProgress({phase:'groundingIssue',issue:{kind:'timeout'}});
+  throw Error('Timeout');
+ }`);
+ await check.onclick();
+ assert.equal(app.get('article').value,'Original sentence.');
+ assert.equal(app.get('factCheckStatus').textContent,words.en.factCheckTimeout);
+ app.run(`var finish;request=async(path,extra,options)=>{
+  options.onProgress({phase:'grounded',removed:1});
+  return new Promise(resolve=>finish=()=>resolve({removedSentences:1,choices:[{message:{content:JSON.stringify({kind:'article',title:'',body:'Original.'})}}]}));
+ }`);
+ const cancelled=check.onclick();
+ assert.equal(check.textContent,words.en.stopCheck);
+ await check.onclick();
+ app.run('finish()');await cancelled;
+ assert.equal(app.get('article').value,'Original sentence.');
+ const pending=check.onclick();
+ app.get('article').value='Latest version.';
+ app.run('save();finish()');
+ await pending;
+ assert.equal(app.get('article').value,'Latest version.');
+ assert.equal(app.get('factCheckStatus').textContent,words.en.factCheckStale);
+ assert.equal(check.textContent,'Check');
+});
+
+test('Check toolbar is always next to citations and the manual review controls are gone',()=>{
+ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
+ assert.match(html,/id="citationsToggle"[^>]*><\/button><button id="checkFacts"/);
+ assert.doesNotMatch(html,/editorChooseSources|editorTaskReview|generationPreviewIssues/);
+});
+
+test('an unsupported generated title cannot be restored by the title fallback or accepting a revision',async()=>{
+ const app=setup('');
+ app.get('title').value='Unsupported title';
+ app.get('brief').value='Write an update.';
+ app.run(`currentWriting().workspaceMode='write';
+ request=async(path,extra,options)=>{
+  options.onProgress({phase:'grounded',removed:1});
+  return {removedSentences:1,removedTitle:true,choices:[{message:{content:JSON.stringify({kind:'article',title:'',body:'Supported sentence.'})}}]};
+ }`);
+ await app.get('customRun').onclick();
+ assert.equal(app.run('currentWriting().pending.removedTitle'),true);
+ app.get('accept').onclick();
+ assert.equal(app.get('article').value,'Supported sentence.');
+ assert.equal(app.get('title').value,'');
+ app.get('undo').onclick();
+ assert.equal(app.get('title').value,'Unsupported title');
+});
+
+test('a Check started from the editor leaves a hidden saved preview intact',async()=>{
+ const app=setup('');
+ app.run(`currentWriting().workspaceMode='write';addProjectSource('Report','Original sentence.');
+ currentWriting().taskStatus={mode:'write',task:'auto',phase:'failedModel',verificationDraft:{
+ draft:JSON.stringify({kind:'article',title:'Saved',body:'Other sentence.'})}};
+ renderGenerationPreview();
+ var checked;request=async(path,extra,options)=>{
+  checked=JSON.parse(extra.resumeVerification.draft);
+  options.onProgress({phase:'grounded'});
+  return {choices:[{message:{content:extra.resumeVerification.draft}}]};
+ }`);
+ app.get('toggleSavedDraft').onclick();
+ await app.get('checkFacts').onclick();
+ assert.equal(app.run('checked.body'),'Original sentence.');
+ assert.equal(app.get('factCheckStatus').textContent,words.en.factNoChanges);
+ app.get('toggleSavedDraft').onclick();
+ assert.equal(app.get('generationPreviewBody').textContent,'Other sentence.');
+});
+
+test('changing a source during Check prevents a stale deletion',async()=>{
+ const app=setup('');
+ app.run(`const source=addProjectSource('Report','Original sentence.');
+ var finish;request=async(path,extra,options)=>{
+  options.onProgress({phase:'grounded',removed:1});
+  return new Promise(resolve=>finish=()=>resolve({removedSentences:1,choices:[{message:{content:JSON.stringify({kind:'article',title:'',body:'Original.'})}}]}));
+ }`);
+ const work=app.get('checkFacts').onclick();
+ app.run("source.text='Changed report.';finish()");
+ await work;
+ assert.equal(app.get('article').value,'Original sentence.');
+ assert.equal(app.get('factCheckStatus').textContent,words.en.factCheckStale);
+});
+
+test('a finished draft shows elapsed time without an extra status or a removal count in history',async()=>{
+ const app=setup('');
+ app.get('article').value='';
+ app.get('brief').value='Write a brief.';
+ app.run(`currentWriting().workspaceMode='write';
+ request=async(path,extra,options)=>{
+  options.onProgress({phase:'grounded',removed:9});
+  return {removedSentences:9,choices:[{message:{content:JSON.stringify({kind:'article',title:'Report',body:'Verified text.'})}}]};
+ }`);
+ await app.get('customRun').onclick();
+ assert.equal(app.get('modelActivityText').textContent,'');
+ assert.equal(app.get('editorTaskTiming').hidden,false);
+ assert.equal(app.run('currentWriting().writingRequests.at(-1).reply'),words.en.generatedInEditor);
+ app.run(`currentWriting().writingRequests.at(-1).reply='Generated in editor · Unsupported sentences removed · 9';
+ currentWriting().requestsCollapsed=false;
+ renderWritingRequests();`);
+ const row=app.get('writingRequestsList').children[0];
+ assert.equal(row.children[1].children[0].textContent,words.en.generatedInEditor);
+});
+
+for(const [button,quote,reply,expected] of [
+ ['expandPassage','Lead.\n','Expanded lead.\n\nMore context.','Expanded lead.\n\nMore context.\n'],
+ ['rewritePassage','\n\nLead.\n\n','**Updated lead.**','\n\nUpdated lead.\n\n'],
+ ['shortenPassage',' Lead. ','Short.',' Short. '],
+ ['customPassageEdit','\nLead.','\nEdited.\n','\nEdited.']
+]){
+ test(button+' keeps selected whitespace through review, acceptance, undo and reload',async()=>{
+  const storage=new Map(),app=setup(reply,storage);
+  const article=app.get('article'),prefix=button==='expandPassage'?'':'Before.',suffix=button==='expandPassage'?'\nNext paragraph.':'After.';
+  article.value=prefix+quote+suffix;
+  article.selectionStart=prefix.length;
+  article.selectionEnd=prefix.length+quote.length;
+  app.run("currentWriting().workspaceMode='write';rememberSelection()");
+  app.get(button).onclick();
+  if(button==='customPassageEdit')app.get('passageEditInstruction').value='Edit it.';
+  await app.get('passageEditForm').onsubmit({preventDefault(){}});
+  assert.equal(app.run('activeAnnotation().output'),expected);
+  app.get('acceptPassageSuggestion').onclick();
+  const result=prefix+expected+suffix;
+  const checkAccepted=view=>{
+   assert.equal(view.get('article').value,result);
+   assert.equal(view.get('customRun').textContent,'Accepted');
+   assert.equal(view.get('customRun').disabled,true);
+   assert.equal(view.get('modelActivityText').textContent,'Accepted');
+   assert.equal(view.get('annotationList').children[1].children[0].children[1].textContent,'Accepted');
+  };
+  checkAccepted(app);
+  assert.equal(app.run('currentWriting().versions.at(-1).article'),result);
+  app.get('undo').onclick();
+  assert.equal(article.value,prefix+quote+suffix);
+  assert.equal(app.get('customRun').textContent,words.en.reviewSuggestion);
+  assert.equal(app.get('modelActivityText').textContent,words.en.generationReady);
+  app.get('redo').onclick();
+  checkAccepted(app);
+  checkAccepted(setup('',storage));
+ });
+}
+
+test('a pending passage from a previous build still keeps both line breaks on accept',()=>{
+ const app=setup('');
+ app.get('article').value='First.\n\nSecond.';
+ app.run("const edit={id:'old',status:'ready',quote:'First.\\n',start:0,end:7,snapshot:$('article').value,output:'Longer first.'};currentWriting().annotations.push(edit);restoreEditorTask(currentWriting());applyAnnotation('old')");
+ assert.equal(app.get('article').value,'Longer first.\n\nSecond.');
+});
+
+test('Save version is in the editor heading and does not create an empty revision bar',()=>{
+ const app=setup('');
+ const button=app.get('editorSaveVersion'),summary=app.get('writingRevisionSummary');
+ app.run("currentWriting().workspaceMode='write';renderWritingRevisionSummary()");
+ assert.equal(button.hidden,true);
+ app.get('article').value='Manual edit.';
+ app.run('save();renderWritingRevisionSummary()');
+ assert.equal(button.hidden,false);
+ assert.equal(summary.hidden,true);
+ button.onclick();
+ assert.equal(app.run('currentWriting().versions.at(-1).article'),'Manual edit.');
+ assert.equal(button.hidden,true);
+ assert.equal(summary.hidden,true);
+ app.run("currentWriting().pending={task:'auto',original:'Manual edit.',originalTitle:$('title').value};renderWritingRevisionSummary()");
+ assert.equal(summary.hidden,false);
+ assert.equal(summary.children[0].children.length,2);
+ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
+ const heading=html.match(/<div class="editor-heading">(.*?)<\/div>/s)[1];
+ assert.match(heading,/id="editorSaveVersion"[^>]*class="primary"/);
+ assert.match(heading,/id="refreshCitations"[^>]*class="primary"/);
+ assert.doesNotMatch(heading,/data-icon|<svg/);
+});
+
+test('Full article keeps its own coverage, timing and progress across passage edits, reload and closing a tab',async()=>{
+ const storage=new Map(),app=setup('',storage);
+ app.get('article').value='';
+ app.get('brief').value='Write a story.';
+ app.run(`currentWriting().workspaceMode='write';
+ request=async(path,extra,options)=>{
+  const full=extra.writingTask==='auto';
+  if(full){
+   options.onProgress({phase:'planning'});
+   options.onProgress({phase:'grounded'});
+  }
+  const content=full?JSON.stringify({kind:'article',title:'Full',body:'First.\\n\\nSecond.'}):'Expanded first.';
+  return {choices:[{message:{content}}],briefReview:{stage:'checked',summary:full?'Full plan':'Edit plan',items:[
+   {requirement:full?'Original requirement':'Expand',status:'covered',quote:full?'First.':'Expanded first.'}
+  ]}};
+ }`);
+ await app.get('customRun').onclick();
+ const article=app.get('article');
+ assert.equal(article.value,'First.\n\nSecond.');
+ const fullStatus=app.run('JSON.stringify(currentWriting().taskStatus)');
+ app.get('editorBriefReview').open=true;
+ article.selectionStart=0;article.selectionEnd=7;
+ app.run('rememberSelection()');
+ app.get('expandPassage').onclick();
+ await app.get('passageEditForm').onsubmit({preventDefault(){}});
+ app.get('acceptPassageSuggestion').onclick();
+ assert.equal(article.value,'Expanded first.\n\nSecond.');
+ assert.equal(app.get('editorBriefSummary').textContent,'Edit plan');
+ assert.equal(app.get('writingSteps').children.length,3);
+ const checkFull=current=>{
+  assert.equal(current.get('modelActivity').hidden,false);
+  assert.equal(current.get('writingSteps').children.length,4);
+  assert.equal(current.get('writingSteps').children[3].dataset.state,'done');
+  assert.equal(current.get('editorBriefReview').hidden,false);
+  assert.equal(current.get('editorBriefSummary').textContent,'Full plan');
+  assert.equal(current.get('brief').value,'Write a story.');
+  assert.equal(current.run('JSON.stringify(currentWriting().taskStatus)'),fullStatus);
+ };
+ app.run('selectEditTask(null)');
+ checkFull(app);
+ assert.equal(app.get('editorBriefReview').open,true);
+ const restored=setup('',storage);
+ checkFull(restored);
+ restored.run('selectEditTask(currentWriting().annotations[0].id)');
+ assert.equal(restored.get('editorBriefSummary').textContent,'Edit plan');
+ assert.equal(restored.get('writingSteps').children.length,3);
+ restored.run('removeAnnotation(activeAnnotation().id)');
+ checkFull(restored);
+ checkFull(setup('',storage));
+});
+
+test('failed or closed passage jobs cannot overwrite the main plan or another passage',()=>{
+ const app=setup('');
+ app.run(`const w=currentWriting();
+ w.workspaceMode='write';
+ w.annotations=[{id:'one',instruction:'Expand'},{id:'two',instruction:'Rewrite'}];
+ const snapshot=(annotationId,summary)=>snapshotEditorTask(w,{mode:'write',phase:'completedModel',annotationId,briefReview:{stage:'checked',summary}});
+ snapshot(undefined,'Full plan');
+ snapshot('one','First plan');
+ snapshot('two','Second plan');
+ selectEditTask('one');
+ failEditorTask(currentProject(),w,'rewrite','Missing model','MODEL_NOT_CONFIGURED',w.annotations[0],'write');`);
+ assert.equal(app.run('visibleWritingTask().error'),'Missing model');
+ app.run("removeAnnotation('one');snapshot('one','Stale plan')");
+ assert.equal(app.get('editorBriefSummary').textContent,'Full plan');
+ app.run("selectEditTask('two')");
+ assert.equal(app.get('editorBriefSummary').textContent,'Second plan');
+ app.run("selectEditTask(null)");
+ assert.equal(app.get('editorBriefSummary').textContent,'Full plan');
+ assert.equal(app.get('editorTaskError').hidden,true);
+});
+
+test('legacy edit status moves to its own tab and only linked draft milestones are recovered',()=>{
+ const app=setup('');
+ app.run(`const w=currentWriting();
+ Object.assign(w,{workspaceMode:'write',annotations:[{id:'e',instruction:'Expand',status:'applied'}],
+  versions:[{requestId:'draft',label:'writingVersionDraft',createdAt:5100}],
+  writingRequests:[{id:'draft',request:'Original request',createdAt:100,reply:'Generated in editor · Unsupported sentences removed · 9'}],
+  taskStatus:{mode:'write',annotationId:'e',phase:'completedModel',task:'rewrite',briefReview:{stage:'checked',summary:'Edit plan'}}});
+ restoreEditorTask(w);renderEditorTaskStatus()`);
+ assert.equal(app.get('editorBriefTitle').textContent,'Original brief');
+ assert.equal(app.get('editorBriefSummary').textContent,'Original request');
+ assert.equal(app.get('editorBriefList').children.length,0);
+ assert.equal(app.get('editorTaskTiming').textContent,'5s');
+ assert.deepEqual(app.get('writingSteps').children.map(x=>x.dataset.stage),['generatingModel','grounding']);
+ app.run("selectEditTask('e')");
+ assert.equal(app.get('editorBriefSummary').textContent,'Edit plan');
+ app.run("w.taskStatus=w.annotations[0].taskStatus;w.versions[0].requestId='other';restoreEditorTask(w);selectEditTask(null)");
+ assert.equal(app.get('modelActivity').hidden,true);
+ assert.equal(app.get('editorBriefReview').hidden,true);
+});
+
+test('a passage pauses at Plan, searches for sources and resumes only the original selection after reload',async()=>{
+ const storage=new Map(),app=setup('',storage);
+ const original='Before. Original sentence. After.';
+ const article=app.get('article');
+ article.value=original;
+ app.run(`currentWriting().workspaceMode='write';
+ currentWriting().sourceGap={reason:'Other task',query:'Full article query',brief:'Full article',sourceIds:[],preflight:true};
+ addProjectSource('Unrelated','Other news.');save();`);
+ article.selectionStart=8;article.selectionEnd=26;
+ app.run('rememberSelection()');
+ app.get('customPassageEdit').onclick();
+ const instruction='Replace this passage with an evaluation of a different model.';
+ app.get('passageEditInstruction').value=instruction;
+ const requests=[];
+ const fetcher=async(path,options)=>{
+  if(path==='/api/research')return supplementResponse('https://example.org/report');
+  if(path==='/api/website')return {ok:true,json:async()=>({url:'https://example.org/report',text:'The evaluation establishes a speed improvement.'})};
+  requests.push(JSON.parse(options.body));
+  return {ok:true,json:async()=>requests.length===1?{
+   sourceGap:{reason:'No evidence about this model.',query:'model evaluation'},
+   briefReview:{stage:'planned',items:[{requirement:'Evaluate the model'}]}
+  }:{choices:[{message:{content:'The model is faster.'}}]}};
+ };
+ app.setFetch(fetcher);
+ await app.get('passageEditForm').onsubmit({preventDefault(){}});
+ assert.equal(requests[0].sourcePreflight,true);
+ assert.equal(app.get('passageEditDialog').open,false);
+ assert.equal(app.get('writingSourceGap').hidden,false);
+ assert.deepEqual(app.get('writingSteps').children.map(step=>step.dataset.state),['done','done','pending']);
+ assert.equal(app.get('editorBriefReview').open,true);
+ assert.equal(app.run('activeAnnotation().status'),'needsInput');
+ assert.equal(app.run('activeAnnotation().output'),'');
+ assert.equal(article.value,original);
+ const editId=app.run('activeAnnotation().id');
+ app.run('selectEditTask(null)');
+ assert.equal(app.run('visibleGap(currentWriting()).query'),'Full article query');
+ app.run('selectEditTask('+JSON.stringify(editId)+')');
+ const view=setup('',storage);
+ view.setFetch(fetcher);
+ const panel=view.get('writingSourceGap');
+ assert.equal(panel.hidden,false);
+ assert.equal(view.run('visibleGap(currentWriting()).query'),'model evaluation');
+ await byLabel(panel,'Search sources').onclick();
+ const box=nestedElements(panel).find(node=>node.type==='checkbox');
+ box.checked=true;box.onchange();
+ byLabel(panel,words.en.researchAdd).onclick();
+ assert.equal(requests.length,1);
+ await byLabel(panel,words.en.followupContinueWriting).onclick();
+ assert.equal(requests.length,2);
+ assert.equal(requests[1].sourcePreflight,true);
+ assert.equal(requests[1].writingTask,'annotation');
+ const resumed=JSON.parse(requests[1].messages[1].content);
+ assert.ok(resumed.task.includes(instruction));
+ assert.equal(resumed.targetText,'Original sentence.');
+ assert.match(resumed.sources,/speed improvement/);
+ assert.equal(view.get('passageEditDialog').dataset.stage,'review');
+ assert.equal(view.run('activeAnnotation().id'),editId);
+ assert.equal(view.run('currentWriting().annotations.length'),1);
+ assert.equal(view.run('currentWriting().sourceGap.query'),'Full article query');
+ assert.equal(view.get('article').value,original);
+ view.get('acceptPassageSuggestion').onclick();
+ assert.equal(view.get('article').value,'Before. The model is faster. After.');
+});
+
+test('passage source cards survive a stale selection and a changed instruction must be checked again',async()=>{
+ const app=setup('');
+ app.run(`const w=currentWriting();w.workspaceMode='write';
+ w.annotations=[{id:'one',quote:'Original sentence.',instruction:'Replace the paragraph.',status:'needsInput',start:0,end:18,snapshot:w.article,
+ sourceGap:{annotationId:'one',brief:'Replace the paragraph.',query:'Research',reason:'Evidence missing',preflight:true,sourceIds:[]}}];
+ selectEditTask('one');`);
+ const panel=app.get('writingSourceGap');
+ const calls=[];
+ app.setFetch(async(path,options)=>{
+  calls.push(JSON.parse(options.body));
+  return {ok:true,json:async()=>({needsPassageSources:true})};
+ });
+ app.get('article').value='Someone edited this.';
+ await byLabel(panel,words.en.writingUseExistingSources).onclick();
+ assert.equal(calls.length,0);
+ assert.equal(app.get('annotationError').textContent,words.en.writingPassageConflict);
+ app.get('article').value='Original sentence.';
+ app.get('brief').value='Evaluate another subject.';
+ await byLabel(panel,words.en.writingUseExistingSources).onclick();
+ assert.equal(calls[0].sourcePreflight,true);
+ assert.equal(panel.hidden,false);
+ assert.equal(app.get('passageEditDialog').open,false);
+ await byLabel(panel,words.en.writingUseExistingSources).onclick();
+ assert.equal(calls[1].sourcePreflight,false);
+});
+
+test('skipped cards stay out of button, keyboard and swipe navigation after reload',()=>{
+ const storage=new Map(),app=setup('',storage);
+ app.run(`currentWriting().sourceGap=makeGapSession(${JSON.stringify(suggestions)},'Original instruction',[],true);renderWritingSourceGap()`);
+ const nav=view=>view.get('writingSourceGap').children[0].children[1].children;
+ const query=view=>view.get('writingSourceGap').children.find(el=>el.className==='followup-search-query').value;
+ nav(app)[2].onclick();
+ byLabel(app.get('writingSourceGap'),'Skip this one').onclick();
+ assert.equal(nav(app)[1].textContent,'2 / 2');
+ nav(app)[0].onclick();
+ assert.equal(query(app),'scanning process');
+ nav(app)[2].onclick();
+ assert.equal(query(app),'company statement');
+ const reopened=setup('',storage),panel=reopened.get('writingSourceGap');
+ panel.onkeydown({target:{},key:'ArrowLeft',preventDefault(){}});
+ assert.equal(query(reopened),'scanning process');
+ panel.ontouchstart({target:{},touches:[{clientX:180,clientY:50}]});
+ panel.ontouchend({changedTouches:[{clientX:10,clientY:51}]});
+ assert.equal(query(reopened),'company statement');
+ assert.equal(reopened.run("addSourceToGap(currentWriting(),currentWriting().sourceGap,{id:'late'},currentWriting().sourceGap.cards[1])"),false);
+ assert.equal(reopened.run('currentWriting().sourceGap.cards[1].skipped'),true);
+});
+
+test('an old passage saved on a skipped suggestion opens the remaining card and Keep skipped returns to the summary',()=>{
+ const storage=new Map(),app=setup('',storage);
+ app.run(`const w=currentWriting(),gap=makeGapSession(${JSON.stringify(suggestions.slice(0,2))},'Edit',[],true);
+  w.workspaceMode='write';gap.annotationId='edit';gap.index=1;gap.cards[1].skipped=true;
+  w.annotations=[{id:'edit',quote:w.article,instruction:'Edit',status:'needsInput',sourceGap:gap}];
+  w.activeAnnotationId='edit';renderAnnotations();save();`);
+ const view=setup('',storage),panel=view.get('writingSourceGap');
+ assert.equal(panel.children[1].children[0].textContent,'Scanning');
+ assert.equal(panel.children[0].children[1].hidden,true);
+ byLabel(panel,'Skip this one').onclick();
+ assert.equal(panel.children[0].textContent,'Write with current sources');
+ panel.children[2].children[1].onclick();
+ assert.equal(panel.children[1].children[0].textContent,'Quantity');
+ byLabel(panel,'Keep skipped').onclick();
+ view.run('renderWritingSourceGap()');
+ assert.equal(panel.children[0].textContent,'Write with current sources');
+ assert.equal(setup('',storage).get('writingSourceGap').children[0].textContent,'Write with current sources');
+});
+
+test('rechecking a brief preserves skips by query even if only that suggestion returns',()=>{
+ const app=setup('');
+ app.run(`const w=currentWriting(),previous=makeGapSession(${JSON.stringify(suggestions)},'Original instruction',[],true);
+  previous.cards[1].skipped=true;
+  const repeated={...previous.cards[1],query:' BOOK   total ',skipped:undefined};
+  w.sourceGap=makeGapSession([repeated,previous.cards[0]],previous.brief,[],true,previous);
+  renderWritingSourceGap()`);
+ const panel=app.get('writingSourceGap');
+ assert.equal(panel.children[1].children[0].textContent,'Scanning');
+ app.run('w.sourceGap=makeGapSession([repeated],previous.brief,[],true,previous);renderWritingSourceGap()');
+ assert.equal(panel.children[0].textContent,'Write with current sources');
+ app.run("w.sourceGap=makeGapSession([repeated],'Different brief',[],true,previous);renderWritingSourceGap()");
+ assert.equal(panel.children[0].textContent,'Additional sources needed');
 });
