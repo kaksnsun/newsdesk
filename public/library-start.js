@@ -1,4 +1,4 @@
-import {library,callLibrary} from './library-client.js';
+import {library,callLibrary,openResearchBodyStore} from './library-client.js';
 import {encodeLibrary} from './library-records.js';
 import english from './locales/en.js';
 const $=id=>document.getElementById(id);
@@ -34,6 +34,7 @@ async function start(){
   }
  }
  library.adopt(meta);
+ library.articleCache=await openResearchBodyStore(library.meta.file);
  await import('./app.js');
 }
 start().catch(error=>{

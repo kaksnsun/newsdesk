@@ -43,3 +43,62 @@ export const library={
   });
  }
 };
+
+// Checked web articles are disposable browser data. Keep them out of the
+// shared library, its backups and the autosave path.
+export const researchBodyLifetime=7*24*60*60*1000;
+export function researchBodyStore(rows=[],commit=()=>{}){
+ const entries=new Map();
+ let chars=0;
+ function put(key,body,loading=false){
+  const removed=[];
+  function remove(id){
+   chars-=entries.get(id).text.length;
+   entries.delete(id);removed.push(id);
+  }
+  if(entries.has(key))remove(key);
+  entries.set(key,body);chars+=body.text.length;
+  while(entries.size>300||chars>16_000_000)remove(entries.keys().next().value);
+  if(!loading||removed.length)commit(key,loading?null:entries.get(key),removed);
+ }
+ for(const {key,body} of rows.sort((a,b)=>a.checkedAt-b.checkedAt)){
+  if(typeof body?.text==='string'&&body.text.trim())put(key,body,true);
+ }
+ return {get:key=>entries.get(key),set:put};
+}
+export async function openResearchBodyStore(file){
+ try{
+  if(!file||typeof indexedDB==='undefined')return researchBodyStore();
+  const db=await new Promise((resolve,reject)=>{
+   const request=indexedDB.open('newsdesk-article-checks',1);
+   request.onupgradeneeded=()=>{
+    const store=request.result.createObjectStore('articles',{keyPath:['file','key']});
+    store.createIndex('file','file');
+    store.createIndex('checkedAt','checkedAt');
+   };
+   request.onsuccess=()=>resolve(request.result);
+   request.onerror=()=>reject(request.error);
+   request.onblocked=()=>reject(new Error('Article cache unavailable'));
+  });
+  db.onversionchange=()=>db.close();
+  const rows=await new Promise((resolve,reject)=>{
+   const tx=db.transaction('articles','readwrite'),store=tx.objectStore('articles');
+   const expired=store.index('checkedAt').openKeyCursor(IDBKeyRange.upperBound(Date.now()-researchBodyLifetime));
+   expired.onsuccess=()=>{
+    const cursor=expired.result;
+    if(cursor){store.delete(cursor.primaryKey);cursor.continue();return;}
+    const read=store.index('file').getAll(file);
+    read.onsuccess=()=>resolve(read.result);
+   };
+   tx.onabort=()=>reject(tx.error);
+  });
+  return researchBodyStore(rows,(key,body,removed)=>{
+   try{
+    const tx=db.transaction('articles','readwrite'),store=tx.objectStore('articles');
+    for(const id of removed)store.delete([file,id]);
+    if(body)store.put({file,key,body,checkedAt:body.checkedAt});
+    tx.onabort=()=>db.close();
+   }catch{/* Private mode or exhausted storage still allows in-memory checks. */}
+  });
+ }catch{return researchBodyStore();}
+}

@@ -47,12 +47,14 @@
 :root .search-external>button{margin-top:12px}
 
 :root #materialImportDialog{width:min(640px,calc(100vw - 32px));max-height:90vh;overflow:auto}
+:root .material-paste-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px}
+:root .research-card-actions>.research-paste:only-child{margin-inline-start:auto}
 :root #materialImportDialog textarea{min-height:240px;width:100%;resize:vertical}
 :root #materialImportDialog .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
 :root #materialImportDialog p{white-space:pre-wrap;overflow-wrap:anywhere;text-wrap:pretty}
 :root .research-summary{min-height:60px}
 
-:root .research-steps, :root .research-check-actions{
+:root .research-steps{
  display:grid;grid-template-columns:repeat(var(--stage-count,5),minmax(0,1fr));gap:16px;
 }
 :root .research-steps{
@@ -123,7 +125,7 @@
 }
 :root #researchStatus:empty{display:none}
 @media(max-width:680px){
- :root .research-steps, :root .research-check-actions{grid-template-columns:minmax(0,1fr)}
+ :root .research-steps{grid-template-columns:minmax(0,1fr)}
  :root .research-step{min-height:44px;padding:4px 12px}
  :root .research-step:not(:last-child)::after{
   top:auto;right:auto;bottom:-17px;left:18px;transform:rotate(-90deg);
@@ -135,16 +137,27 @@
 }
 
 /* Progress and the journal action share one row with a distinct separator. */
-:root .research-progress-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px;margin:16px 0 8px}
+:root .research-progress-row{
+ --research-stage-count:5;
+ --research-check-column:5;
+ display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 16px;margin:16px 0 8px;
+}
 :root .research-progress-row:has(.research-log-action[hidden]){grid-template-columns:minmax(0,1fr)}
-:root .research-check-actions{grid-column:1;grid-row:2}
-:root .research-check-actions:has(> [hidden]){display:none}
-:root .research-check-actions>button{grid-column:-2 / -1;justify-self:center;max-width:100%;white-space:normal;text-align:center}
-:root .research-progress-row:has(#researchCheckLower:not([hidden])){row-gap:4px}
+:root #researchSteps,:root .research-check-actions{
+ grid-template-columns:repeat(var(--research-stage-count),minmax(0,1fr));column-gap:16px;
+}
+:root .research-check-actions{display:grid;grid-column:1;grid-row:2}
+:root .research-check-actions:not(:has(> button:not([hidden]))){display:none}
+:root .research-check-actions>button{
+ grid-column:var(--research-check-column) / -1;justify-self:start;min-width:0;text-align:start;
+ /* Match the step's border, padding, status icon, and label gap. */
+ margin-inline-start:49px;
+}
 :root .research-log-action{display:flex;align-items:center;gap:12px}
 :root .research-log-divider{font-size:20px;line-height:28px;color:var(--muted);font-weight:400}
 @media(max-width:680px){
- :root .research-progress-row{gap:12px;align-items:start}
+ :root .research-progress-row{column-gap:12px;align-items:start}
+ :root .research-check-actions>button{min-height:44px}
  :root .research-log-action{gap:8px;padding-top:4px}
 }
 
@@ -181,20 +194,84 @@
  :root .home-model-copy{transform:none;transition:opacity 300ms cubic-bezier(.22,1,.36,1)}
 }
 
-:root .research-round-tabs{display:flex;gap:6px;margin-top:20px;padding:2px 2px 8px;overflow-x:auto;border-bottom:1px solid var(--line)}
+:root .research-round-bar{display:flex;align-items:center;gap:8px;margin-top:20px;border-bottom:1px solid var(--line);padding-bottom:8px}
+:root .research-round-bar:has(> #researchRounds[hidden]){display:none}
+:root .research-round-tabs{display:flex;gap:6px;min-width:0;padding:2px;overflow-x:auto;scrollbar-width:thin}
+:root .research-round-bar>.aux-icon-button{flex:none}
 :root .research-round-item{display:flex;align-items:center;flex:none;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding-right:2px}
 :root .research-round-item:has([aria-selected=true]){border-color:var(--accent)}
 :root .research-round-item>button[role=tab]{border:0;background:transparent}
 :root .research-round-item>.aux-icon-button{width:28px;height:28px;min-height:28px;padding:4px;border:0;background:transparent;color:var(--muted)}
 :root .research-round-item>.aux-icon-button:hover{color:var(--ink);background:var(--well)}
 :root .research-round-tabs button[role=tab]{flex:0 0 auto;max-width:min(240px,75vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-:root .research-round-tabs button[aria-selected=true],:root .research-filters button[aria-pressed=true]{background:var(--surface);color:var(--accent);border-color:var(--accent)}
+:root .research-round-tabs button[aria-selected=true]{background:var(--surface);color:var(--accent);border-color:var(--accent)}
 :root .research-notice{display:flex;align-items:center;justify-content:space-between;gap:12px}
 :root #researchDismiss{flex:none}
-:root .research-overview{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:24px 0 16px}
-:root .research-overview h2{margin:0;font-size:20px}
-:root .research-filters{display:flex;gap:6px;flex-wrap:wrap}
-:root .research-filters button{font-size:13px}
+:root .research-overview{margin:24px 0 16px}
+:root .research-filters{display:flex;column-gap:20px;row-gap:4px;flex-wrap:wrap}
+:root .research-filters button{
+ padding:8px 0;border:0;border-bottom:2px solid transparent;border-radius:0;
+ background:transparent;box-shadow:none;color:var(--muted);font-size:13px;font-weight:600;
+}
+:root .research-filters button:not(:disabled):hover{background:transparent;color:var(--accent)}
+:root .research-filters button[aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}
 :root .research-result-groups{margin-top:12px}
-:root #researchRoundPanel{min-width:0}
+:root #researchRoundPanel{min-width:0;container-type:inline-size}
 :root .research-round-tabs[hidden],:root .research-overview[hidden],:root .research-notice[hidden]{display:none}
+
+:root .research-group-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+:root .research-group-heading h3{margin:0;font-size:18px;line-height:28px}
+:root .research-group-heading button{padding:8px 12px}
+:root .research-add-all-wait{display:inline-flex;position:relative;cursor:not-allowed}
+:root .research-add-all-wait .research-add-all:disabled{
+ pointer-events:none;opacity:1;box-shadow:none;color:var(--muted);
+ background:rgb(var(--glass-rgb) / var(--glass-control-alpha));
+ border:1px solid color-mix(in srgb,var(--glass-edge) 60%,transparent);
+ backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+}
+:root .research-add-all-wait:hover::after{
+ content:attr(data-hint);position:absolute;z-index:2;inset-inline-end:0;bottom:calc(100% + 6px);
+ background:var(--ink);color:var(--surface);padding:6px 10px;border-radius:6px;
+ font-size:12px;line-height:18px;inline-size:max-content;max-inline-size:min(310px,70vw);text-align:center;text-wrap:balance;pointer-events:none;
+}
+:root .research-timing{margin:4px 0 8px}
+
+:root #researchSteps .research-step {
+ overflow-wrap:normal;
+ word-break:normal;
+}
+
+@container (max-width:920px) and (min-width:521px) {
+ :root .research-progress-row {
+  --research-stage-count:3;
+  --research-check-column:2;
+ }
+ :root #researchSteps .research-step::after {
+  display:none;
+ }
+}
+
+@container (max-width:520px) {
+ :root .research-progress-row {
+  --research-stage-count:1;
+  --research-check-column:1;
+ }
+ :root #researchSteps .research-step {
+  min-height:44px;
+ }
+ :root #researchSteps .research-step:not(:last-child)::after {
+  top:auto;
+  right:auto;
+  bottom:-17px;
+  left:18px;
+  transform:rotate(-90deg);
+ }
+}
+
+:root .writing-followup{display:grid;gap:4px;padding:12px 16px 2px}
+:root .writing-history-title{font-size:14px;margin:0 0 6px}
+:root .writing-source-gap{display:grid;gap:8px;padding:14px;margin:12px 0;border:1px solid var(--glass-edge);border-radius:12px;background:rgb(var(--glass-rgb) / var(--glass-panel-alpha))}
+:root #composer .writing-source-gap{margin-inline:16px}
+:root .writing-source-gap p{margin:0}
+:root .writing-source-gap .row{flex-wrap:wrap}
+:root .followup-search-query{width:100%;min-width:0}

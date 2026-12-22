@@ -42,6 +42,6 @@
 /* Override older per-card and dark-mode fills with the same material tokens. */
 :root #presetStyles button.style-card:nth-child(n),:root #personalStyles button.style-card,:root #outputList .output-item,:root #projectSources .source-item{background:rgb(var(--glass-rgb) / var(--glass-alpha));color:var(--ink);border:1px solid var(--glass-edge);box-shadow:var(--glass-shadow);backdrop-filter:blur(var(--glass-blur)) saturate(140%);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(140%)}
 :root #presetStyles button.style-card:nth-child(n) p{color:var(--muted)}
-:root #writingWorkspace #composer,:root[data-theme=dark] #writingWorkspace #composer{--glass-fill:rgb(var(--glass-rgb) / var(--glass-alpha));background:var(--glass-fill);border-color:var(--glass-edge);box-shadow:var(--glass-shadow)}
-:root #composer .composer-select select,:root #composer .source-picker>summary{background:rgb(var(--glass-rgb) / var(--glass-control-alpha));border-color:var(--glass-edge)}
+:root :is(#writingWorkspace #composer,#passageEditDialog #passageEditForm),:root[data-theme=dark] :is(#writingWorkspace #composer,#passageEditDialog #passageEditForm){--glass-fill:rgb(var(--glass-rgb) / var(--glass-alpha));background:var(--glass-fill);border-color:var(--glass-edge);box-shadow:var(--glass-shadow)}
+:root #composer .composer-select select,:root :is(#composer,#passageEditForm) .source-picker>summary{background:rgb(var(--glass-rgb) / var(--glass-control-alpha));border-color:var(--glass-edge)}
 :root #stylesView>h2{color:var(--ink)}

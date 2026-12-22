@@ -192,7 +192,7 @@
   to{transform:translate3d(.6%,-.3%,0) scale(1.055)}
 }
 /* Liquid glass belongs to the input surface; editable type never distorts. */
-:root #composer{
+:root :is(#composer,#passageEditForm){
   --glass-fill:rgba(248,255,250,.48);
   --glass-edge:rgba(255,255,255,.85);
   background:linear-gradient(135deg,rgba(255,255,255,.38),transparent 45%,rgba(203,229,216,.16)),var(--glass-fill);
@@ -217,10 +217,10 @@
 :root #composer .composer-welcome{
   position:absolute;bottom:100%;left:0;width:100%;margin:0 0 30px;
 }
-:root #composer #brief{
+:root :is(#composer,#passageEditForm) :is(#brief,#passageEditInstruction){
   background:transparent;border:0;border-radius:22px 22px 0 0;box-shadow:none;
 }
-:root #composer .composer-options{
+:root :is(#composer,#passageEditForm) .composer-options{
   background:transparent;box-shadow:none;border-color:#648c7524;border-radius:0 0 22px 22px;
 }
 :root #composer .composer-select select,:root #composer .source-picker>summary{
@@ -228,7 +228,7 @@
 }
 :root #composer .annotation-panel{padding:18px 22px 0;margin-top:0}
 :root #composer #annotationReview{padding:0 22px 16px}
-:root[data-theme=dark] #composer{
+:root[data-theme=dark] :is(#composer,#passageEditForm){
   --glass-fill:rgba(26,48,37,.58);--glass-edge:rgba(204,235,215,.25);
   background:linear-gradient(135deg,#c9efd316,transparent 48%,#91c4a20b),var(--glass-fill);
   box-shadow:inset 0 1px 1px #e7ffed30,inset 1px 0 1px #e7ffed13,0 16px 45px #07190e38;
@@ -409,15 +409,16 @@
 :root #documentArea>.section-heading h1{font-size:14px;line-height:20px;font-weight:500}
 :root #documentArea>.section-heading button{font-size:12px;line-height:16px;padding:8px 12px}
 :root #documentArea .title,:root .review-open #documentArea .title{font-family:inherit;font-size:30px;line-height:36px;font-weight:600;padding:8px 0 24px;letter-spacing:-1px}
-:root #documentArea .article,:root .review-open #documentArea .article{font-family:inherit;font-size:16px;line-height:24px;padding:24px 0;background:transparent}
-:root #writingWorkspace #composer{--glass-fill:#f8faf5c4;background:var(--glass-fill);border:1px solid #ffffffa8;border-radius:16px;box-shadow:inset 0 1px 0 #fff,0 16px 40px #263e3110;backdrop-filter:blur(24px) saturate(130%)}
+:root #documentArea .article,:root .review-open #documentArea .article,:root #writingChatLog :is(.conversation-question,.conversation-answer){font-family:inherit;font-size:16px;line-height:24px}
+:root #documentArea .article,:root .review-open #documentArea .article{padding:24px 0;background:transparent}
+:root :is(#writingWorkspace #composer,#passageEditDialog #passageEditForm){--glass-fill:#f8faf5c4;background:var(--glass-fill);border:1px solid #ffffffa8;border-radius:16px;box-shadow:inset 0 1px 0 #fff,0 16px 40px #263e3110;backdrop-filter:blur(24px) saturate(130%)}
 :root #composer:before{background:none}
-:root #composer #brief{font-size:16px;line-height:24px;padding:24px;border-radius:16px 16px 0 0}
-:root #composer .composer-options{padding:16px 24px;gap:8px;border-radius:0 0 16px 16px}
+:root :is(#composer,#passageEditForm) :is(#brief,#passageEditInstruction){font-size:16px;line-height:24px;padding:24px;border-radius:16px 16px 0 0}
+:root :is(#composer,#passageEditForm) .composer-options{padding:16px 24px;gap:8px;border-radius:0 0 16px 16px}
 :root #composer .composer-select select,:root #composer .source-picker>summary{font-size:12px;line-height:16px;padding:8px 12px;border-radius:8px;background:var(--surface)}
 :root .composer-welcome h2{font-size:36px;line-height:40px;font-weight:500;letter-spacing:-1px}
 :root .composer-welcome p{font-size:14px;line-height:20px}
-:root[data-theme=dark] #writingWorkspace #composer{--glass-fill:#272727e6;background:var(--glass-fill);border-color:#ffffff24;box-shadow:inset 0 1px 0 #ffffff12,0 16px 40px #0002}
+:root[data-theme=dark] :is(#writingWorkspace #composer,#passageEditDialog #passageEditForm){--glass-fill:#272727e6;background:var(--glass-fill);border-color:#ffffff24;box-shadow:inset 0 1px 0 #ffffff12,0 16px 40px #0002}
 :root .review-open #reviewDrawer{background:var(--surface);padding:24px;border:0;border-radius:16px;box-shadow:none}
 :root #result{font-size:16px;line-height:24px}
 :root dialog{background:var(--surface);padding:32px;border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 80px #10261b26;backdrop-filter:blur(24px)}
@@ -435,7 +436,7 @@
 :root #homeView .field-intro .page-description{font-size:18px;line-height:28px;max-width:400px}
 :root #homeView .continue-panel .text-button{color:var(--accent)}
 @media(max-width:1100px){:root .workspace-navigation{gap:0}:root .workspace-navigation button{padding:8px}:root .app-content{padding:16px 24px 24px}:root .style-grid{gap:16px}:root #homeView .field-clock{font-size:96px;line-height:96px;letter-spacing:-4px}}
-@media(max-width:760px){:root .app-content{padding:8px 16px 24px}:root .app-content>header{padding:16px;gap:16px}:root .workspace-navigation{order:3;width:100%;flex-wrap:wrap;margin:0;gap:4px}:root .workspace-navigation button{font-size:12px;line-height:16px;padding:8px}:root .header-right{margin-left:auto}:root .page-view{padding:32px 0 24px}:root .page-heading{gap:16px;flex-wrap:wrap}:root .page-heading h1{font-size:36px;line-height:40px;letter-spacing:-1px}:root .style-grid{grid-template-columns:1fr}:root button.style-card{padding:24px;min-height:160px}:root .project-list{padding:8px 16px}:root .project-row{gap:16px}:root .project-row strong{font-size:16px;line-height:24px}:root .project-list-item{gap:8px}:root .asset-filters{padding:16px}:root .library-imports{gap:16px}:root .library-imports button{padding:24px}:root #projectName{font-size:30px;line-height:36px}:root #documentArea,:root .review-open #documentArea{padding:0 16px 16px}:root #documentArea>.section-heading,:root .review-open #documentArea>.section-heading{margin:0 -16px 16px;padding:16px}:root #documentArea .title,:root .review-open #documentArea .title{font-size:24px;line-height:32px}:root #composer #brief{padding:16px}:root #composer .composer-options{padding:16px}:root #homeView .field-clock{font-size:96px;line-height:96px;letter-spacing:-4px}:root #homeView #today{font-size:14px;line-height:20px}:root dialog{padding:24px}:root .generation-bar{max-width:calc(100vw - 32px)}}
+@media(max-width:760px){:root .app-content{padding:8px 16px 24px}:root .app-content>header{padding:16px;gap:16px}:root .workspace-navigation{order:3;width:100%;flex-wrap:wrap;margin:0;gap:4px}:root .workspace-navigation button{font-size:12px;line-height:16px;padding:8px}:root .header-right{margin-left:auto}:root .page-view{padding:32px 0 24px}:root .page-heading{gap:16px;flex-wrap:wrap}:root .page-heading h1{font-size:36px;line-height:40px;letter-spacing:-1px}:root .style-grid{grid-template-columns:1fr}:root button.style-card{padding:24px;min-height:160px}:root .project-list{padding:8px 16px}:root .project-row{gap:16px}:root .project-row strong{font-size:16px;line-height:24px}:root .project-list-item{gap:8px}:root .asset-filters{padding:16px}:root .library-imports{gap:16px}:root .library-imports button{padding:24px}:root #projectName{font-size:30px;line-height:36px}:root #documentArea,:root .review-open #documentArea{padding:0 16px 16px}:root #documentArea>.section-heading,:root .review-open #documentArea>.section-heading{margin:0 -16px 16px;padding:16px}:root #documentArea .title,:root .review-open #documentArea .title{font-size:24px;line-height:32px}:root :is(#composer,#passageEditForm) :is(#brief,#passageEditInstruction){padding:16px}:root :is(#composer,#passageEditForm) .composer-options{padding:16px}:root #homeView .field-clock{font-size:96px;line-height:96px;letter-spacing:-4px}:root #homeView #today{font-size:14px;line-height:20px}:root dialog{padding:24px}:root .generation-bar{max-width:calc(100vw - 32px)}}
 @media(prefers-reduced-motion:reduce){:root *{animation:none!important;transition:none!important}}
 :root .asset-item{padding:24px;background:var(--surface);border:0;border-radius:16px;margin-bottom:16px;gap:24px}
 :root .asset-item h3{font-size:18px;line-height:28px;font-weight:500}

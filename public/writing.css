@@ -32,9 +32,6 @@
 :root #documentArea>.section-heading{margin:0 calc(-1 * clamp(24px,3.5vw,58px)) 12px;padding:14px 20px;min-height:60px}
 :root #writingExport{font-size:11px;min-height:30px;padding:6px 9px}
 :root #documentArea .article{min-height:380px;max-height:none;height:clamp(380px,45vh,700px);width:100%;display:block}
-:root .selection-tools{display:flex;align-items:center;gap:12px;min-height:40px;padding:8px 0}
-:root .selection-tools .small{font-size:11px}
-:root #addAnnotation{font-size:11px;padding:7px 10px;flex:none}
 :root #documentArea .editor-footer{padding-top:12px}
 :root .composer{width:min(760px,100%);margin:auto;position:relative;display:flex;flex-direction:column;gap:0}
 :root .composer-welcome{text-align:center;margin:20px 0 26px}
@@ -47,7 +44,7 @@
 :root .composer-select>span{display:none}
 :root .composer-select select{background:var(--paper);padding:7px 24px 7px 10px;border-color:var(--line);min-height:34px;font-size:12px;width:auto;max-width:180px;border-radius:7px}
 :root #newWritingStyle{font-size:11px;padding:5px;min-height:30px}
-:root .composer-actions #customRun{min-width:64px;font-size:12px;min-height:36px}
+:root .composer-actions :is(#customRun,#runPassageEdit){min-width:64px;font-size:12px;min-height:36px}
 :root .source-picker{position:relative;min-width:90px}
 :root .source-picker>summary{list-style:none;cursor:pointer;background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font-size:12px;min-height:34px;white-space:nowrap}
 :root .source-picker>summary:after{content:'⌄';margin-left:10px;color:var(--muted)}
@@ -95,7 +92,7 @@
 @keyframes jobPulse{0%,100%{opacity:.4}50%{opacity:1}}
 @media(max-width:1200px){:root .review-open #writingWorkspace{margin-right:0}:root .composer-select select{max-width:155px}}
 @media(max-width:950px){:root .generation-bar{left:86px;right:14px}:root .job-link>span:nth-child(2){max-width:240px}}
-@media(max-width:650px){:root #writingWorkspace{padding-top:0;padding-bottom:100px}:root .writing-tabbar{margin-bottom:16px;gap:5px;min-height:48px}:root .writing-tab{font-size:11px;max-width:150px;padding:7px 9px}:root .writing-tabbar>.text-button{font-size:11px}:root #writingWorkspace>.writing-v2,:root .review-open #writingWorkspace>.writing-v2{padding:0}:root #documentArea{padding:0 16px 12px;border-radius:9px}:root #documentArea>.section-heading{margin:0 -16px 12px;padding:12px 14px}:root #documentArea .article{font-size:14px;line-height:1.9;min-height:350px;height:420px}:root .selection-tools{align-items:flex-start;flex-direction:column;gap:6px}:root .selection-tools .small{font-size:10px}:root .composer-welcome h2{font-size:23px;line-height:1.5}:root .composer-welcome p{font-size:12px}:root .composer>#brief{padding:16px;height:140px;font-size:13px}:root .composer-options{padding:12px;gap:8px}:root .composer-select select{font-size:11px;max-width:130px;padding:7px 18px 7px 8px}:root .source-picker>summary{font-size:11px}:root #newWritingStyle{font-size:10px}:root .composer-bottom{position:relative;bottom:auto;margin-top:16px}:root .source-picker-panel{left:auto;right:0;width:270px;max-width:calc(100vw - 100px)}:root .writing-entry>button{font-size:11px;padding:7px 9px}:root .personal-articles>.panel-heading{align-items:flex-start;flex-wrap:wrap}:root .imported-article-row{flex-direction:column;align-items:flex-start;padding:14px;gap:12px}:root .library-imports{grid-template-columns:1fr}:root .source-item>.row{flex-wrap:wrap;gap:8px}:root .source-item>.row>h3{flex-basis:70%}:root .source-item>.row>.file-tag{margin-left:30px}:root .generation-bar{left:65px;right:8px;bottom:8px;padding:6px;max-height:150px}:root .job-link{flex-wrap:wrap;gap:7px;font-size:11px;padding:7px;flex-basis:80%}:root .job-link>span:nth-child(2){max-width:190px}:root .job-progress{font-size:10px;margin-left:14px}:root .annotation-card{padding:14px}:root .annotation-card>.row{gap:8px}:root .annotation-panel>.panel-heading{gap:10px;flex-wrap:wrap}}
+@media(max-width:650px){:root #writingWorkspace{padding-top:0;padding-bottom:100px}:root .writing-tabbar{margin-bottom:16px;gap:5px;min-height:48px}:root .writing-tab{font-size:11px;max-width:150px;padding:7px 9px}:root .writing-tabbar>.text-button{font-size:11px}:root #writingWorkspace>.writing-v2,:root .review-open #writingWorkspace>.writing-v2{padding:0}:root #documentArea{padding:0 16px 12px;border-radius:9px}:root #documentArea>.section-heading{margin:0 -16px 12px;padding:12px 14px}:root #documentArea .article{font-size:14px;line-height:1.9;min-height:350px;height:420px}:root .composer-welcome h2{font-size:23px;line-height:1.5}:root .composer-welcome p{font-size:12px}:root .composer>#brief{padding:16px;height:140px;font-size:13px}:root .composer-options{padding:12px;gap:8px}:root .composer-select select{font-size:11px;max-width:130px;padding:7px 18px 7px 8px}:root .source-picker>summary{font-size:11px}:root #newWritingStyle{font-size:10px}:root .composer-bottom{position:relative;bottom:auto;margin-top:16px}:root .source-picker-panel{left:auto;right:0;width:270px;max-width:calc(100vw - 100px)}:root .writing-entry>button{font-size:11px;padding:7px 9px}:root .personal-articles>.panel-heading{align-items:flex-start;flex-wrap:wrap}:root .imported-article-row{flex-direction:column;align-items:flex-start;padding:14px;gap:12px}:root .library-imports{grid-template-columns:1fr}:root .source-item>.row{flex-wrap:wrap;gap:8px}:root .source-item>.row>h3{flex-basis:70%}:root .source-item>.row>.file-tag{margin-left:30px}:root .generation-bar{left:65px;right:8px;bottom:8px;padding:6px;max-height:150px}:root .job-link{flex-wrap:wrap;gap:7px;font-size:11px;padding:7px;flex-basis:80%}:root .job-link>span:nth-child(2){max-width:190px}:root .job-progress{font-size:10px;margin-left:14px}:root .annotation-card{padding:14px}:root .annotation-card>.row{gap:8px}:root .annotation-panel>.panel-heading{gap:10px;flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){:root .job-dot,:root .tab-running{animation:none}}
 :root #documentArea .article{height:clamp(320px,32vh,500px);min-height:320px}
 :root .annotation-panel{margin-bottom:24px}
@@ -121,7 +118,13 @@
 :root .task-strip{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:12px}
 :root #annotationList{display:flex;gap:7px;flex:1;min-width:0;overflow:auto;scrollbar-width:thin}
 :root .edit-task{display:flex;align-items:center;gap:7px;white-space:nowrap;flex:none;background:transparent;border:1px solid transparent;font-size:12px;min-height:32px;padding:6px 10px}
-:root .edit-task.active{background:var(--soft);color:var(--accent);border-color:var(--line)}
+:root :is(.edit-task,.edit-task-tab).active{background:var(--soft);color:var(--accent);border-color:var(--line)}
+:root .edit-task-tab{display:inline-flex;align-items:center;border:1px solid transparent;border-radius:8px;flex:none}
+:root .edit-task-tab .edit-task{border:0;padding-inline-end:5px;color:inherit}
+:root .close-edit-task{display:inline-grid;place-items:center;width:28px;height:28px;padding:0;margin-inline-end:3px;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--muted)}
+:root .close-edit-task::before{content:'';width:12px;height:12px;background:currentColor;mask:url('/icons/x.svg') center/contain no-repeat}
+:root .close-edit-task:not(:disabled):is(:hover,:focus-visible){background:var(--well);color:var(--ink)}
+@media(pointer:coarse){:root .close-edit-task{width:36px;height:36px}}
 :root .task-state{font-size:10px;color:var(--muted)}
 :root .task-state.ready,:root .task-state.applied{color:var(--accent)}
 :root .task-state.running{color:#ad7b22}

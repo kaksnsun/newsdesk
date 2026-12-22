@@ -41,7 +41,7 @@
 @media(prefers-reduced-motion:reduce){:root .glass-select-menu{animation:none}}
 /* Transition snapshots must never intercept the next interaction. */
 ::view-transition{pointer-events:none}
-:root .rename-writing,:root .close-writing{font-size:0;display:grid;place-items:center}
+
 :root .rename-writing:before,:root .close-writing:before{content:'';display:block;width:14px;height:14px;background:currentColor;mask:url('/icons/pencil.svg') center/contain no-repeat}
 :root .close-writing:before{mask-image:url('/icons/x.svg')}
 :root .glass-select button:disabled{opacity:.45;cursor:not-allowed}
@@ -52,6 +52,8 @@
 
 :root .aux-icon-button[data-icon=plus]{--aux-icon:url('/icons/plus.svg')}
 :root .aux-icon-button[data-icon=upload]{--aux-icon:url('/icons/upload.svg')}
+:root #openDraftUpload::before{display:none}
+:root #openDraftUpload svg{display:block;flex:none}
 :root .aux-icon-button[data-icon=file-text]{--aux-icon:url('/icons/file-text.svg')}
 :root .project-top>div{display:flex;align-items:center;gap:12px;padding:12px 0 20px}
 :root .project-top #projectName{flex:0 1 auto;field-sizing:content;width:auto;min-width:2ch;max-width:calc(100% - 48px);margin:0;padding:4px 6px}
@@ -74,16 +76,16 @@
 :root #sourceList .source-item{scroll-margin:24px}
 :root #sourceList .source-number{background:transparent;border:0;border-radius:0;padding:0;color:var(--muted);font-size:12px;font-weight:500}
 :root #sourcePicker[open]{z-index:20}
-:root #composer #sourcePickerSummary{
+:root :is(#composer,#passageEditForm) #sourcePickerSummary{
  display:flex;align-items:center;justify-content:space-between;gap:12px;
  min-height:36px;font:inherit;font-size:13px;font-weight:600;line-height:20px;
  padding:8px 12px;border-radius:12px;box-shadow:inset 0 1px 0 rgb(255 255 255 / .2);
 }
-:root #composer #sourcePickerSummary:after{
+:root :is(#composer,#passageEditForm) #sourcePickerSummary:after{
  content:'';width:14px;height:14px;margin:0;flex:none;background:currentColor;
  mask:url('/icons/chevron-down.svg') center/contain no-repeat;opacity:.65;
 }
-:root #composer #sourcePicker[open]>summary{
+:root :is(#composer,#passageEditForm) #sourcePicker[open]>summary{
  background:var(--soft);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));
 }
 :root #sourcePickerSummary:focus{outline:none}
@@ -237,7 +239,7 @@
 @media(prefers-reduced-motion:reduce){:root .model-task-signal,:root .research-body-status::before{animation:none!important}}
 
 /* Usable targets and disclosure controls without changing the visual hierarchy. */
-:root .writing-tab-item :is(.rename-writing,.close-writing){width:32px;min-width:32px;height:32px;min-height:32px;display:inline-grid;place-items:center;padding:4px;border-radius:8px}
+:root .writing-tab-item :is(.rename-writing,.close-writing){width:32px;min-width:32px;height:32px;min-height:32px;display:inline-grid;place-items:center;padding:0;border-radius:8px}
 :root .search-external>summary{display:flex;align-items:center;min-height:36px;padding:8px 0}
 :root #researchDiagnostic{margin:12px 0}
 :root #researchSummaryNote{margin:8px 0 0;font-size:12px;line-height:16px}
