@@ -34,7 +34,7 @@ try{
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('newsroom-local')).projects.length),1);
  const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.type());await d.accept();});
  async function create(name){await page.locator('#homeStartWriting').click();await page.locator('#newProjectName').fill(name);await page.locator('#newProjectName').press('Enter');await page.locator('#projectStartWriting').click();}
- async function write(text){await page.locator('#openDraftUpload').click();await page.locator('#startingDraft').fill(text);await page.locator('#editStartingDraft').click();await saved();}
+ async function write(text){await page.locator('#chooseWriteEdit').click();await page.locator('#openDraftUpload').click();await page.locator('#startingDraft').fill(text);await page.locator('#editStartingDraft').click();await saved();}
  await create('First project');await write('Interview A');await page.locator('#addWritingTab').click();await write('Interview B');
  await page.locator('[data-view=home]:visible').first().click();await create('Second project');await write('Interview C');
  const state=await read();assert.equal(state.projects.length,3);
@@ -55,7 +55,14 @@ try{
  await page.locator('#editorSaveProblem').waitFor({state:'hidden'});
  assert.equal((await read()).projects.find(p=>p.name==='Second project').writings[0].article,'Unsaved interview');
  await page.locator('#article').fill('Interview C');await saved();
- await page.locator('#writingExport').click();
+ // Exercise the editor shortcut without replacing the user's clipboard.
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedArticle=text;}}}));
+ await page.locator('#documentArea #copy').click();
+ const title=await page.locator('#title').inputValue();
+ assert.equal(await page.evaluate(()=>window.copiedArticle),[title,'Interview C'].filter(Boolean).join('\n\n'));
+ assert.equal(await page.locator('#exportDialog').isVisible(),false);
+ assert.equal(await page.locator('#exportDialog #copy').count(),0);
+ await page.locator('#copy + #writingExport').click();
  const articleDownload=page.waitForEvent('download');await page.locator('#exportTxt').click();
  assert.match(await readFile(await (await articleDownload).path(),'utf8'),/Interview C/);
  await page.keyboard.press('Escape');
